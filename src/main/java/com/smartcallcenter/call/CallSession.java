@@ -168,6 +168,12 @@ public class CallSession {
         }
     }
 
+    public void onSilenceTimeout() {
+        appendTurn("system", properties.getFallbackText(), false, "TIMEOUT");
+        publish("SILENCE_TIMEOUT", null);
+        onHangup("SILENCE_TIMEOUT");
+    }
+
     public void onHangup(String reason) {
         if (!ended.compareAndSet(false, true)) {
             return;

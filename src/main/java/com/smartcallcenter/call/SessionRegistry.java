@@ -4,6 +4,7 @@ import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.store.service.CallRecordService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.ObjectMapper;
@@ -63,6 +64,24 @@ public class SessionRegistry {
 
     public int activeCount() {
         return sessions.size();
+    }
+
+    @Scheduled(fixedDelayString = "${callcenter.call.sweep-interval-ms:5000}")
+    public void sweepExpiredSessions() {
+        sweepExpired(System.currentTimeMillis());
+    }
+
+    /** Ends sessions with no activity for silenceTimeoutSeconds; also catches missed hangup events. */
+    public int sweepExpired(long nowMs) {
+        long timeoutMs = Math.max(1L, properties.getCall().getSilenceTimeoutSeconds()) * 1000L;
+        int ended = 0;
+        for (CallSession session : sessions.values()) {
+            if (!session.isEnded() && nowMs - session.getLastActivityMs() > timeoutMs) {
+                session.onSilenceTimeout();
+                ended++;
+            }
+        }
+        return ended;
     }
 
     public boolean isFull() {

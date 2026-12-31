@@ -3,6 +3,7 @@ package com.smartcallcenter.web;
 import com.smartcallcenter.call.CallSession;
 import com.smartcallcenter.call.SessionRegistry;
 import com.smartcallcenter.config.CallcenterProperties;
+import com.smartcallcenter.config.ConfigService;
 import com.smartcallcenter.fs.CallEventListener;
 import com.smartcallcenter.fs.EslGateway;
 import com.smartcallcenter.store.entity.CallRecord;
@@ -34,14 +35,16 @@ public class CallController {
     private final CallEventListener listener;
     private final CallRecordService store;
     private final CallcenterProperties properties;
+    private final ConfigService configService;
 
     public CallController(SessionRegistry registry, EslGateway esl, CallEventListener listener,
-                          CallRecordService store, CallcenterProperties properties) {
+                          CallRecordService store, CallcenterProperties properties, ConfigService configService) {
         this.registry = registry;
         this.esl = esl;
         this.listener = listener;
         this.store = store;
         this.properties = properties;
+        this.configService = configService;
     }
 
     public record OutboundRequest(String callee, String greeting, String instructions, String voice) {
@@ -112,7 +115,7 @@ public class CallController {
 
     @PutMapping("/config")
     public Map<String, Object> saveConfig(@RequestBody Map<String, String> updates) {
-        store.saveConfig(updates);
+        configService.save(updates);
         return Map.of("saved", updates.size());
     }
 

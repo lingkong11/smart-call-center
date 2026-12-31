@@ -1,0 +1,15 @@
+<include>
+  <X-PRE-PROCESS cmd="set" data="domain=__EXT_SIP_IP__"/>
+  <X-PRE-PROCESS cmd="set" data="ext_sip_ip=__EXT_SIP_IP__"/>
+  <X-PRE-PROCESS cmd="set" data="ext_rtp_ip=__EXT_RTP_IP__"/>
+  <X-PRE-PROCESS cmd="set" data="esl_password=__ESL_PASSWORD__"/>
+  <X-PRE-PROCESS cmd="set" data="sounds_dir=/usr/local/freeswitch/sounds"/>
+  <X-PRE-PROCESS cmd="set" data="sound_prefix=$${sounds_dir}/en/us/callie"/>
+  <X-PRE-PROCESS cmd="set" data="default_password=1234"/>
+  <X-PRE-PROCESS cmd="set" data="global_codec_prefs=PCMU,PCMA,G722,OPUS"/>
+  <X-PRE-PROCESS cmd="set" data="outbound_codec_prefs=PCMU,PCMA,G722,OPUS"/>
+  <X-PRE-PROCESS cmd="set" data="hold_music=none"/>
+  <X-PRE-PROCESS cmd="set" data="ringback=$${sound_prefix}/ring/800/ring.us.wav"/>
+  <X-PRE-PROCESS cmd="set" data="transfer_ringback=$${sound_prefix}/ring/800/ring.us.wav"/>
+  <X-PRE-PROCESS cmd="set" data="sip_sha1_checksum=false"/>
+</include>

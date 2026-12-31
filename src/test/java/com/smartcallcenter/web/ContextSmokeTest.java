@@ -1,0 +1,63 @@
+package com.smartcallcenter.web;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Verifies Spring Boot 4 wiring, embedded Tomcat WebSocket, MyBatis-Plus and SQL init. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+class ContextSmokeTest {
+
+    @LocalServerPort
+    private int port;
+
+    private final HttpClient http = HttpClient.newHttpClient();
+
+    @Test
+    void configAndCallsEndpointsWorkWithInitializedDatabase() throws Exception {
+        String config = get("/api/config");
+        assertTrue(config.contains("\"greeting\""), config);
+        assertTrue(config.contains("\"llm_api_key\":\"\""), config);
+
+        String calls = get("/api/calls");
+        assertTrue(calls.contains("\"records\""), calls);
+
+        String doctor = get("/api/health/doctor");
+        assertTrue(doctor.contains("\"mysql\":\"OK\""), doctor);
+        assertTrue(doctor.contains("\"stage\":\"P0-audio-loopback\""), doctor);
+    }
+
+    @Test
+    void secretConfigIsMaskedAfterSave() throws Exception {
+        HttpResponse<String> saved = http.send(
+                HttpRequest.newBuilder(uri("/api/config"))
+                        .PUT(HttpRequest.BodyPublishers.ofString("{\"llm_api_key\":\"sk-test-123\"}", StandardCharsets.UTF_8))
+                        .header("Content-Type", "application/json").build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(200, saved.statusCode(), saved.body());
+        assertTrue(get("/api/config").contains("\"llm_api_key\":\"****\""));
+    }
+
+    private String get(String path) throws Exception {
+        HttpResponse<String> response = http.send(
+                HttpRequest.newBuilder(uri(path)).GET().build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(200, response.statusCode(), path + " -> " + response.body());
+        return response.body();
+    }
+
+    private URI uri(String path) {
+        return URI.create("http://127.0.0.1:" + port + path);
+    }
+}

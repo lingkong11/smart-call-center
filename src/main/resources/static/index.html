@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Call Center · P0</title>
+  <style>
+    :root { color-scheme: light; --bg:#f7f8fa; --card:#fff; --line:#e5e7eb; --text:#111827; --muted:#6b7280; --accent:#2563eb; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+    main { max-width:960px; margin:32px auto; padding:0 16px; }
+    h1 { font-size:22px; margin:0 0 4px; }
+    .sub { color:var(--muted); margin-bottom:20px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin-bottom:16px; }
+    .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+    input, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+    button { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; }
+    button.secondary { background:#fff; color:var(--text); border-color:var(--line); }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; background:#eef2ff; color:#3730a3; }
+    .badge.bad { background:#fef2f2; color:#b91c1c; }
+    pre { background:#f3f4f6; padding:12px; border-radius:6px; max-height:260px; overflow:auto; margin:10px 0 0; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); font-size:13px; }
+    th { color:var(--muted); font-weight:600; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Smart Call Center <span class="badge">P0 音频链路</span></h1>
+  <p class="sub">Java 17 + Spring Boot 4 + FreeSWITCH (ESL + mod_audio_fork) + MySQL 8.0</p>
+
+  <section class="card">
+    <strong>系统自检</strong>
+    <div id="doctor" class="row" style="margin-top:8px">加载中…</div>
+  </section>
+
+  <section class="card">
+    <strong>发起外呼（本地分机）</strong>
+    <div class="row" style="margin-top:10px">
+      <input id="callee" placeholder="被叫分机，如 1001" value="1001">
+      <input id="greeting" placeholder="开场白（可选）">
+      <button id="callBtn">外呼</button>
+      <button id="hangupBtn" class="secondary">挂断当前通话</button>
+    </div>
+    <div id="callId" class="row" style="margin-top:10px; color:var(--muted)">尚未发起外呼</div>
+    <pre id="events">等待实时事件…</pre>
+  </section>
+
+  <section class="card">
+    <strong>通话历史</strong>
+    <table><thead><tr><th>Call ID</th><th>方向</th><th>主叫</th><th>被叫</th><th>状态</th><th>结束原因</th></tr></thead>
+    <tbody id="calls"><tr><td colspan="6">暂无记录</td></tr></tbody></table>
+  </section>
+</main>
+<script>
+let currentCallId = null;
+let eventSource = null;
+
+async function loadDoctor() {
+  const r = await fetch('/api/health/doctor');
+  const d = await r.json();
+  const badge = (ok, label) => `<span class="badge ${ok ? '' : 'bad'}">${label}: ${ok ? 'OK' : 'DOWN'}</span>`;
+  document.getElementById('doctor').innerHTML =
+    badge(d.eslConnected, 'ESL') + badge(d.mysql === 'OK', 'MySQL') +
+    `<span class="badge">活跃通话: ${d.activeSessions}/${d.maxConcurrentCalls}</span>` +
+    `<span class="badge">音频协议: ${d.audioProtocol}</span>` +
+    `<span class="badge">阶段: ${d.stage}</span>`;
+}
+
+async function loadCalls() {
+  const r = await fetch('/api/calls?page=1&size=20');
+  const d = await r.json();
+  const rows = d.records || [];
+  document.getElementById('calls').innerHTML = rows.length ? rows.map(c =>
+    `<tr><td>${c.id.slice(0, 8)}…</td><td>${c.direction}</td><td>${c.callerNumber || ''}</td><td>${c.calleeNumber || ''}</td><td>${c.state}/${c.status}</td><td>${c.endReason || ''}</td></tr>`
+  ).join('') : '<tr><td colspan="6">暂无记录</td></tr>';
+}
+
+function listen(callId) {
+  if (eventSource) eventSource.close();
+  eventSource = new EventSource(`/api/calls/${callId}/stream`);
+  eventSource.addEventListener('call', e => {
+    const data = JSON.parse(e.data);
+    const box = document.getElementById('events');
+    const line = `[${new Date(data.timestamp).toLocaleTimeString()}] ${data.type} ${data.state}${data.text ? ' · ' + data.text : ''}`;
+    box.textContent = box.textContent === '等待实时事件…' ? line : box.textContent + '\n' + line;
+    if (data.type === 'ENDED') loadCalls();
+  });
+}
+
+document.getElementById('callBtn').onclick = async () => {
+  const callee = document.getElementById('callee').value.trim();
+  const greeting = document.getElementById('greeting').value.trim();
+  const r = await fetch('/api/calls/outbound', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({callee, greeting: greeting || null})
+  });
+  if (!r.ok) { alert(await r.text()); return; }
+  const d = await r.json();
+  currentCallId = d.callId;
+  document.getElementById('callId').textContent = '当前通话: ' + currentCallId;
+  document.getElementById('events').textContent = '等待实时事件…';
+  listen(currentCallId);
+  loadCalls();
+};
+
+document.getElementById('hangupBtn').onclick = async () => {
+  if (!currentCallId) return;
+  await fetch(`/api/calls/${currentCallId}/hangup`, {method: 'POST'});
+};
+
+loadDoctor();
+loadCalls();
+setInterval(loadDoctor, 5000);
+</script>
+</body>
+</html>

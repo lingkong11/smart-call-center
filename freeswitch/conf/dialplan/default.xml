@@ -1,0 +1,25 @@
+<include>
+  <!-- All inbound calls to the AI extension (1000) and API-originated calls
+       transferred into 1000 are answered and parked; Java attaches media via
+       uuid_audio_fork on CHANNEL_ANSWER and owns the session from there. -->
+  <context name="default">
+    <extension name="ai-agent">
+      <condition field="destination_number" expression="^1000$">
+        <action application="set" data="call_id=${uuid}"/>
+        <action application="set" data="hangup_after_bridge=false"/>
+        <action application="set" data="park_after_bridge=false"/>
+        <action application="answer"/>
+        <!-- Keep a continuous write frame stream so mod_audio_fork's
+             SMBF_WRITE_REPLACE callback can inject Java's PCM into the RTP. -->
+        <action application="playback" data="silence_stream://3600000"/>
+      </condition>
+    </extension>
+
+    <extension name="agent-1002">
+      <condition field="destination_number" expression="^1002$">
+        <action application="set" data="hangup_after_bridge=false"/>
+        <action application="bridge" data="user/1002"/>
+      </condition>
+    </extension>
+  </context>
+</include>

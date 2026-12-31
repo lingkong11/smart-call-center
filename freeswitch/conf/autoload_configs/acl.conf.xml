@@ -1,0 +1,27 @@
+<configuration name="acl.conf" description="Network Lists">
+  <network-lists>
+    <list name="lan" default="allow">
+      <node type="deny" cidr="192.168.42.0/24"/>
+      <node type="allow" cidr="192.168.42.42/32"/>
+    </list>
+
+    <list name="domains" default="deny">
+      <node type="allow" domain="$${domain}"/>
+    </list>
+
+    <!-- Container-local traffic uses container IP; host traffic via Docker
+         gateway is treated as external so SDP advertises ext-rtp-ip. -->
+    <list name="localnet-mvp" default="deny">
+      <node type="allow" cidr="127.0.0.1/32"/>
+      <node type="deny" cidr="172.19.0.1/32"/>
+      <node type="allow" cidr="172.16.0.0/12"/>
+    </list>
+
+    <!-- ESL inbound: allow local console and private Docker/Compose networks. -->
+    <list name="esl" default="deny">
+      <node type="allow" cidr="127.0.0.1/32"/>
+      <node type="allow" cidr="172.16.0.0/12"/>
+      <node type="allow" cidr="192.168.0.0/16"/>
+    </list>
+  </network-lists>
+</configuration>

@@ -1,0 +1,67 @@
+package com.smartcallcenter.fs;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class EslCommandTest {
+
+    private static final String UUID = "8cf9eb-1234-5678-9abc-def012345678";
+
+    @Test
+    void binaryStartContainsAllTenTokensExpectedByHoyinli26Fork() {
+        String cmd = EslCommand.audioForkStart(UUID, "ws://app:8080/audio", UUID, true, 8000);
+        String[] tokens = cmd.split(" ");
+        assertEquals(10, tokens.length);
+        assertEquals(UUID, tokens[0]);
+        assertEquals("start", tokens[1]);
+        assertEquals("ws://app:8080/audio", tokens[2]);
+        assertEquals("mono", tokens[3]);
+        assertEquals("8k", tokens[4]);
+        assertEquals("audio_fork", tokens[5]);
+        assertEquals("{\"callId\":\"" + UUID + "\"}", tokens[6]);
+        assertEquals("true", tokens[7]);
+        assertEquals("true", tokens[8]);
+        assertEquals("8000", tokens[9]);
+    }
+
+    @Test
+    void jsonStartUsesDrachtioFiveArgumentForm() {
+        String cmd = EslCommand.audioForkStart(UUID, "ws://app:8080/audio/" + UUID, UUID, false, 8000);
+        assertEquals(7, cmd.split(" ").length);
+        assertTrue(cmd.endsWith("audio_fork {\"callId\":\"" + UUID + "\"}"));
+    }
+
+    @Test
+    void metadataIsJsonEscapedAndNeverContainsWhitespace() {
+        String cmd = EslCommand.audioForkStart(UUID, "ws://app:8080/audio", "call\"with\nnewline", true, 8000);
+        assertFalse(cmd.contains("\n"));
+        assertTrue(cmd.contains("\\\""));
+        assertTrue(cmd.contains("\\n"));
+    }
+
+    @Test
+    void stopAndStopPlayTargetTheSameBugName() {
+        assertEquals(UUID + " stop audio_fork", EslCommand.audioForkStop(UUID));
+        assertEquals(UUID + " stop_play audio_fork", EslCommand.audioForkStopPlay(UUID));
+        assertEquals(UUID + " hangup", EslCommand.hangup(UUID));
+    }
+
+    @Test
+    void originateSetsOriginationUuidAndRoutesToAiExtension() {
+        String cmd = EslCommand.originate(UUID, "1001", "1000", Map.of("voice", "default"));
+        assertTrue(cmd.startsWith("{origination_uuid=" + UUID + ",call_id=" + UUID + ",hangup_after_bridge=false"));
+        assertTrue(cmd.endsWith("}user/1001 1000 XML default"));
+    }
+
+    @Test
+    void rejectsWhitespaceInTokens() {
+        assertThrows(IllegalArgumentException.class,
+                () -> EslCommand.audioForkStart("bad uuid", "ws://app:8080/audio", UUID, true, 8000));
+    }
+}

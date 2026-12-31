@@ -1,0 +1,62 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-call_center}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    restart: unless-stopped
+
+  freeswitch:
+    build:
+      context: ./freeswitch
+    environment:
+      EXT_SIP_IP: ${EXT_SIP_IP:-127.0.0.1}
+      EXT_RTP_IP: ${EXT_RTP_IP:-127.0.0.1}
+      ESL_PASSWORD: ${ESL_PASSWORD:-ClueCon}
+    ports:
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "8021:8021/tcp"
+      - "10000-10064:10000-10064/udp"
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-call_center}
+      MYSQL_USER: root
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      ESL_HOST: freeswitch
+      ESL_PORT: 8021
+      ESL_PASSWORD: ${ESL_PASSWORD:-ClueCon}
+      APP_AUDIO_BASE_URL: ${APP_AUDIO_BASE_URL:-ws://app:8080/audio}
+      AUDIO_FORK_PROTOCOL: ${AUDIO_FORK_PROTOCOL:-binary}
+      MAX_CONCURRENT_CALLS: ${MAX_CONCURRENT_CALLS:-10}
+      AI_EXTENSION: ${AI_EXTENSION:-1000}
+      AGENT_EXTENSION: ${AGENT_EXTENSION:-1002}
+      VAD_RMS_THRESHOLD: ${VAD_RMS_THRESHOLD:-600}
+      VAD_SPEECH_START_MS: ${VAD_SPEECH_START_MS:-120}
+      VAD_TAIL_SILENCE_MS: ${VAD_TAIL_SILENCE_MS:-600}
+      VAD_BARGE_IN_ENABLED: ${VAD_BARGE_IN_ENABLED:-true}
+    ports:
+      - "8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      freeswitch:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  mysql_data:

@@ -1,0 +1,85 @@
+server:
+  port: 8080
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: smart-call-center
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:mysql}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:call_center}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_ROOT_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 10000
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+      data-locations: classpath:data.sql
+      continue-on-error: false
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    db-config:
+      id-type: auto
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+
+callcenter:
+  esl:
+    host: ${ESL_HOST:freeswitch}
+    port: ${ESL_PORT:8021}
+    password: ${ESL_PASSWORD:ClueCon}
+    event-subscriptions:
+      - CHANNEL_CREATE
+      - CHANNEL_ANSWER
+      - CHANNEL_HANGUP_COMPLETE
+      - DTMF
+      - mod_audio_fork::connect
+      - mod_audio_fork::disconnect
+      - mod_audio_fork::connect_failed
+      - mod_audio_fork::buffer_overrun
+  audio:
+    ws-base-url: ${APP_AUDIO_BASE_URL:ws://app:8080/audio}
+    protocol: ${AUDIO_FORK_PROTOCOL:binary}
+    sample-rate: 8000
+    frame-bytes: 320
+    max-queue-frames: 50
+  call:
+    ai-extension: ${AI_EXTENSION:1000}
+    agent-extension: ${AGENT_EXTENSION:1002}
+    max-concurrent-calls: ${MAX_CONCURRENT_CALLS:10}
+    dtmf-transfer-digit: ${DTMF_TRANSFER_DIGIT:9}
+    silence-timeout-seconds: ${SILENCE_TIMEOUT_SECONDS:30}
+  vad:
+    rms-threshold: ${VAD_RMS_THRESHOLD:600}
+    speech-start-ms: ${VAD_SPEECH_START_MS:120}
+    tail-silence-ms: ${VAD_TAIL_SILENCE_MS:600}
+    barge-in-enabled: ${VAD_BARGE_IN_ENABLED:true}
+  greeting: ${DEFAULT_GREETING:您好，我是智能语音助手，请问有什么可以帮您？}
+  instructions: ${DEFAULT_INSTRUCTIONS:你是简洁专业的电话客服助手。}
+  fallback-text: ${FALLBACK_TEXT:抱歉，系统暂时繁忙，请稍后再试。}
+
+logging:
+  level:
+    com.smartcallcenter: INFO
+    link.thingscloud.freeswitch.esl: WARN

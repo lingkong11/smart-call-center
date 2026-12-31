@@ -49,6 +49,32 @@ class ContextSmokeTest {
         assertTrue(get("/api/config").contains("\"llm_api_key\":\"****\""));
     }
 
+    @Test
+    void consolePageAndTransferEndpointAreWired() throws Exception {
+        String page = get("/");
+        assertTrue(page.contains("转人工"), page);
+        assertTrue(page.contains("系统配置"), page);
+        assertTrue(page.contains("逐轮字幕"), page);
+
+        HttpResponse<String> transfer = http.send(
+                HttpRequest.newBuilder(uri("/api/calls/does-not-exist/transfer"))
+                        .POST(HttpRequest.BodyPublishers.ofString("{}", StandardCharsets.UTF_8))
+                        .header("Content-Type", "application/json").build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(404, transfer.statusCode(), transfer.body());
+    }
+
+    @Test
+    void configSaveAppliesPromptImmediately() throws Exception {
+        HttpResponse<String> saved = http.send(
+                HttpRequest.newBuilder(uri("/api/config"))
+                        .PUT(HttpRequest.BodyPublishers.ofString("{\"greeting\":\"热更新问候语\"}", StandardCharsets.UTF_8))
+                        .header("Content-Type", "application/json").build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(200, saved.statusCode(), saved.body());
+        assertTrue(get("/api/config").contains("\"greeting\":\"热更新问候语\""));
+    }
+
     private String get(String path) throws Exception {
         HttpResponse<String> response = http.send(
                 HttpRequest.newBuilder(uri(path)).GET().build(),

@@ -2,6 +2,7 @@ package com.smartcallcenter.web;
 
 import com.smartcallcenter.call.CallSession;
 import com.smartcallcenter.call.SessionRegistry;
+import com.smartcallcenter.call.TransferStrategy;
 import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.config.ConfigService;
 import com.smartcallcenter.fs.CallEventListener;
@@ -48,6 +49,9 @@ public class CallController {
     }
 
     public record OutboundRequest(String callee, String greeting, String instructions, String voice) {
+    }
+
+    public record TransferRequest(String agentExtension) {
     }
 
     @PostMapping("/calls/outbound")
@@ -101,6 +105,27 @@ public class CallController {
             session.onHangup("API_HANGUP");
         }
         return Map.of("callId", callId, "result", "HANGUP_SENT");
+    }
+
+    @PostMapping("/calls/{callId}/transfer")
+    public Map<String, Object> transfer(@PathVariable String callId,
+                                        @RequestBody(required = false) TransferRequest request) {
+        CallSession session = registry.get(callId);
+        if (session == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "call not found: " + callId);
+        }
+        String agent = request == null || request.agentExtension() == null || request.agentExtension().isBlank()
+                ? properties.getCall().getAgentExtension() : request.agentExtension().trim();
+        TransferStrategy.TransferResult result = session.transferToAgent(agent);
+        if (result == null) {
+            throw new IllegalStateException("Transfer is not allowed in the current state");
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("callId", callId);
+        response.put("jobUuid", result.jobUuid() == null ? "" : result.jobUuid());
+        response.put("bLegUuid", result.bLegUuid());
+        response.put("state", session.getState().name());
+        return response;
     }
 
     @GetMapping(value = "/calls/{callId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

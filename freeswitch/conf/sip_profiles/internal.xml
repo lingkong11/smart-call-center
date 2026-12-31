@@ -13,8 +13,10 @@
       <param name="sip-ip" value="$${local_ip_v4}"/>
       <param name="rtp-ip" value="$${local_ip_v4}"/>
       <param name="local-network-acl" value="localnet-mvp"/>
-      <!-- Docker Desktop rewrites UDP source ports; keep the SDP-advertised RTP target. -->
-      <param name="disable-rtp-auto-adjust" value="true"/>
+      <!-- Docker Desktop rewrites UDP source IP/port to the bridge gateway;
+           allow RTP auto-adjust so uplink packets from the NAT-mapped source
+           are accepted instead of being dropped as unexpected source. -->
+      <param name="disable-rtp-auto-adjust" value="false"/>
       <param name="ext-sip-ip" value="__EXT_SIP_IP__"/>
       <param name="ext-rtp-ip" value="__EXT_RTP_IP__"/>
       <param name="sip-port" value="5060"/>

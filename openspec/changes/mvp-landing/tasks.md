@@ -8,6 +8,6 @@
 | T3 | CallSession 接入 AI 管线与完整状态机留档 | in_review | T1, T2b |
 | T4 | originate + uuid_bridge 转人工与挂断回切 | in_review | T3 |
 | T5 | 操作/配置前端与 SSE 面板 | in_review | T3, T4 |
-| T6 | 兜底降级、覆盖率、验收脚本与文档收口 | todo | T5 |
+| T6 | 兜底降级、覆盖率、验收脚本与文档收口 | in_review | T5 |
 
 每卡单会话可完成，改动控制在 400 行以内，完成后转 `in_review` 并提交独立 commit。

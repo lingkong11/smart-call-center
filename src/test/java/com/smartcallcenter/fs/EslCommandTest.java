@@ -2,6 +2,7 @@ package com.smartcallcenter.fs;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -71,6 +72,29 @@ class EslCommandTest {
     @Test
     void bridgeConnectsBothLegs() {
         assertEquals("uuid_bridge " + UUID + " b-leg-uuid", EslCommand.bridge(UUID, "b-leg-uuid"));
+    }
+
+    @Test
+    void nullVariablesAndControlCharsAreEscaped() {
+        assertTrue(EslCommand.originate(UUID, "1001", "1000", null)
+                .contains("hangup_after_bridge=false"));
+        String cmd = EslCommand.audioForkStart(UUID, "ws://app:8080/audio", "call\t\u0001", true, 8000);
+        assertFalse(cmd.contains("\t"));
+        assertTrue(cmd.contains("\\u0001"));
+        assertThrows(IllegalArgumentException.class, () -> EslCommand.bridge(UUID, "bad uuid"));
+    }
+
+    @Test
+    void originatesEscapeCommasAndAllowNullVariableValues() {
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("voice", "a,b");
+        vars.put("empty", null);
+        String outbound = EslCommand.originate(UUID, "1001", "1000", vars);
+        assertTrue(outbound.contains("voice=a\\,b"), outbound);
+        assertTrue(outbound.contains(",empty="), outbound);
+        String agent = EslCommand.originateAgent("1002", "b-leg", UUID, vars);
+        assertTrue(agent.contains("voice=a\\,b"), agent);
+        assertTrue(agent.contains(",empty="), agent);
     }
 
     @Test

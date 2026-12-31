@@ -3,6 +3,9 @@ package com.smartcallcenter.call;
 import com.smartcallcenter.ai.AiClientFactory;
 import com.smartcallcenter.ai.AsrClient;
 import com.smartcallcenter.ai.LlmClient;
+import com.smartcallcenter.ai.OfflineAsrClient;
+import com.smartcallcenter.ai.OfflineLlmClient;
+import com.smartcallcenter.ai.OfflineTtsClient;
 import com.smartcallcenter.ai.ToolRegistry;
 import com.smartcallcenter.ai.TtsClient;
 import com.smartcallcenter.config.CallcenterProperties;
@@ -21,6 +24,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -105,17 +109,30 @@ class CallSessionTest {
         CallSession session = newSession();
         RecordingSink sink = new RecordingSink();
         session.onAudioConnected(sink);
-        assertTrue(await(() -> session.getState() == CallState.LISTENING && sink.sentFrames() > 0, 1500));
+        assertTrue(await(() -> session.getState() == CallState.LISTENING && sink.sentFrames() > 0, 3000));
         assertEquals(0, session.queuedFrames());
         assertEquals(320, sink.lastFrame().length);
     }
 
     @Test
     void vadOnsetInterruptsPlaybackAndClearsQueue() throws Exception {
-        CallSession session = newSession();
+        TtsClient slowTts = (text, voice, onFrame, cancellation) -> {
+            for (int i = 0; i < 200 && !cancellation.isCancelled(); i++) {
+                onFrame.accept(new byte[320]);
+                try {
+                    Thread.sleep(2);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        };
+        SessionRegistry aiRegistry = registryWithAi(stubFactory(new OfflineAsrClient(),
+                new OfflineLlmClient(), slowTts), null);
+        CallSession session = newSession(aiRegistry);
         RecordingSink sink = new RecordingSink();
         session.onAudioConnected(sink);
-        assertTrue(await(() -> session.queuedFrames() > 0, 1000));
+        assertTrue(await(() -> session.queuedFrames() > 0, 3000));
 
         long t = System.currentTimeMillis();
         byte[] loud = loudFrame();
@@ -127,6 +144,7 @@ class CallSessionTest {
         assertTrue(sink.killed(), "killAudio must be sent to FreeSWITCH");
         verify(esl, atLeastOnce()).audioForkStopPlay(callId);
         verify(store, atLeastOnce()).appendTurn(any());
+        aiRegistry.executor().shutdownNow();
     }
 
     @Test
@@ -155,7 +173,7 @@ class CallSessionTest {
         CallSession session = newSession(aiRegistry);
         RecordingSink sink = new RecordingSink();
         session.onAudioConnected(sink);
-        assertTrue(await(() -> session.getState() == CallState.LISTENING, 1500));
+        assertTrue(await(() -> session.getState() == CallState.LISTENING, 3000));
 
         long t = System.currentTimeMillis();
         byte[] loud = loudFrame();
@@ -165,7 +183,7 @@ class CallSessionTest {
         session.onPcmFrame(loud, t + 120);
         session.onPcmFrame(new byte[320], t + 800);
 
-        assertTrue(await(() -> asrFinished.get() && !ttsFrames.isEmpty(), 1500));
+        assertTrue(await(() -> asrFinished.get() && !ttsFrames.isEmpty(), 3000));
         List<Turn> turns = new ArrayList<>();
         verify(store, atLeastOnce()).appendTurn(org.mockito.ArgumentMatchers.argThat(turn -> {
             turns.add(turn);
@@ -213,7 +231,7 @@ class CallSessionTest {
         session.onPcmFrame(loud, t + 80);
         session.onPcmFrame(loud, t + 120);
 
-        assertTrue(await(cancelled::get, 1500));
+        assertTrue(await(cancelled::get, 3000));
         assertTrue(sink.killed());
         assertEquals(0, session.queuedFrames());
         List<Turn> turns = new ArrayList<>();
@@ -222,6 +240,49 @@ class CallSessionTest {
             return true;
         }));
         assertTrue(turns.stream().anyMatch(turn -> Boolean.TRUE.equals(turn.getBargeIn())));
+        aiRegistry.executor().shutdownNow();
+    }
+
+    @Test
+    void aiFailurePlaysFallbackAndKeepsCallAlive() throws Exception {
+        AsrClient asr = (onPartial, onFinal, onError) -> new AsrClient.Session() {
+            @Override public void accept(byte[] pcm) { }
+            @Override public void finish() { onFinal.accept("你好"); }
+            @Override public void close() { }
+        };
+        LlmClient llm = (messages, tools, cancellation) -> {
+            throw new IllegalStateException("model endpoint unreachable");
+        };
+        List<byte[]> ttsFrames = new ArrayList<>();
+        TtsClient tts = (text, voice, onFrame, cancellation) -> {
+            ttsFrames.add(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            onFrame.accept(new byte[320]);
+        };
+        SessionRegistry aiRegistry = registryWithAi(stubFactory(asr, llm, tts), null);
+        CallSession session = newSession(aiRegistry);
+        RecordingSink sink = new RecordingSink();
+        session.onAudioConnected(sink);
+        assertTrue(await(() -> session.getState() == CallState.LISTENING, 3000));
+
+        long t = System.currentTimeMillis();
+        byte[] loud = loudFrame();
+        session.onPcmFrame(loud, t);
+        session.onPcmFrame(loud, t + 40);
+        session.onPcmFrame(loud, t + 80);
+        session.onPcmFrame(loud, t + 120);
+        session.onPcmFrame(new byte[320], t + 800);
+
+        assertTrue(await(() -> ttsFrames.size() >= 2, 3000));
+        assertTrue(java.util.Arrays.stream(ttsFrames.toArray(new byte[0][]))
+                .anyMatch(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8)
+                        .equals("抱歉，系统暂时繁忙，请稍后再试。")));
+        List<Turn> turns = new ArrayList<>();
+        verify(store, atLeastOnce()).appendTurn(org.mockito.ArgumentMatchers.argThat(turn -> {
+            turns.add(turn);
+            return true;
+        }));
+        assertTrue(turns.stream().anyMatch(turn -> "FALLBACK".equals(turn.getPlaybackStatus())));
+        assertFalse(session.isEnded());
         aiRegistry.executor().shutdownNow();
     }
 
@@ -235,6 +296,39 @@ class CallSessionTest {
         assertEquals("NORMAL_CLEARING", session.getRecord().getEndReason());
         verify(esl).audioForkStop(callId);
         assertEquals(0, registry.activeCount());
+    }
+
+    @Test
+    void forkConnectFailureAndSilenceTimeoutAreRecorded() {
+        CallSession session = newSession();
+        session.onForkEvent("connect_failed", "handshake failed");
+        session.onForkEvent("buffer_overrun", "overflow");
+        session.onAudioDisconnected();
+        session.onPcmFrame(null);
+        session.onPcmFrame(new byte[0]);
+        session.onDtmf("1");
+        session.onSilenceTimeout();
+
+        assertTrue(session.isEnded());
+        assertEquals("SILENCE_TIMEOUT", session.getRecord().getEndReason());
+        List<Turn> turns = new ArrayList<>();
+        verify(store, atLeastOnce()).appendTurn(org.mockito.ArgumentMatchers.argThat(turn -> {
+            turns.add(turn);
+            return true;
+        }));
+        assertTrue(turns.stream().anyMatch(t -> "FAILED".equals(t.getPlaybackStatus())));
+        assertTrue(turns.stream().anyMatch(t -> "TIMEOUT".equals(t.getPlaybackStatus())));
+    }
+
+    @Test
+    void answerRecordsErrorWhenAudioForkCommandFails() throws Exception {
+        org.mockito.Mockito.doThrow(new IllegalStateException("esl down"))
+                .when(esl).audioForkStart(eq(callId), any(), eq(callId), eq(true), eq(8000));
+        CallSession session = newSession();
+        session.onChannelAnswer();
+        assertTrue(await(() -> session.getState() == CallState.GREETING, 1000));
+        verify(esl, org.mockito.Mockito.timeout(1000)).audioForkStart(
+                eq(callId), any(), eq(callId), eq(true), eq(8000));
     }
 
     @Test

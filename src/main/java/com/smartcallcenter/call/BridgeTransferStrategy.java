@@ -19,8 +19,14 @@ public class BridgeTransferStrategy implements TransferStrategy {
 
     @Override
     public TransferResult transfer(CallSession session, String agentExtension) {
+        if (!esl.isExtensionRegistered(agentExtension)) {
+            throw new IllegalStateException("Agent not registered: " + agentExtension);
+        }
         String bLegUuid = UUID.randomUUID().toString();
         String jobUuid = esl.originateAgent(agentExtension, bLegUuid, session.getCallId(), Map.of());
+        if (jobUuid != null && jobUuid.startsWith("-ERR")) {
+            throw new IllegalStateException("Agent originate failed: " + jobUuid);
+        }
         return new TransferResult(session.getCallId(), bLegUuid, jobUuid);
     }
 }

@@ -178,8 +178,8 @@ public class CallSession {
         appendTurn("system", "播报被打断（" + reason + "）", true, "INTERRUPTED");
         publish("BARGE_IN", reason);
         generation = new Cancellation();
-        transition(CallState.LISTENING, "LISTENING");
         openAsr();
+        transition(CallState.LISTENING, "LISTENING");
     }
 
     public void onDtmf(String digit) {
@@ -206,17 +206,21 @@ public class CallSession {
         closeAsr();
         playbackQueue.clear();
         speechGenerating.set(false);
-        AudioSink current = sink;
-        if (current != null) {
-            current.killAudio();
-        }
-        try {
-            esl.audioForkStop(callId);
-        } catch (Exception e) {
-            log.debug("audio_fork stop skipped before bridge for {}: {}", callId, e.getMessage());
-        }
+        // Keep the A-leg audio_fork alive until the B-leg actually answers:
+        // stopping the fork early removes FreeSWITCH's media bug, which ends the
+        // dialplan silence_stream and hangs up the A-leg when originate fails.
         transition(CallState.TRANSFERRING, "TRANSFER_STARTED");
-        TransferStrategy.TransferResult result = registry.transferStrategy().transfer(this, agentExtension);
+        TransferStrategy.TransferResult result;
+        try {
+            result = registry.transferStrategy().transfer(this, agentExtension);
+        } catch (Exception e) {
+            publish("TRANSFER_FAILED", e.getMessage());
+            appendTurn("system", "坐席暂不可达，已返回 AI 会话", false, "FAILED");
+            generation = new Cancellation();
+            openAsr();
+            transition(CallState.LISTENING, "TRANSFER_BACK");
+            return null;
+        }
         if (result != null) {
             this.bridgeLegUuid = result.bLegUuid();
             appendTurn("system", "转接人工坐席：" + agentExtension, false, "TRANSFERRING");
@@ -228,6 +232,11 @@ public class CallSession {
     public void onAgentAnswered(String bLegUuid) {
         if (bLegUuid == null || !bLegUuid.equals(bridgeLegUuid) || ended.get()) {
             return;
+        }
+        try {
+            esl.audioForkStop(callId);
+        } catch (Exception e) {
+            log.debug("audio_fork stop skipped before bridge for {}: {}", callId, e.getMessage());
         }
         try {
             esl.bridge(callId, bLegUuid);
@@ -249,9 +258,9 @@ public class CallSession {
         record.setTransferCount(transfers + 1);
         appendTurn("system", "坐席已挂断，返回 AI 会话", false, "TRANSFER_BACK");
         generation = new Cancellation();
+        openAsr();
         transition(CallState.LISTENING, "TRANSFER_BACK");
         attachAudioFork();
-        openAsr();
     }
 
     public void onForkEvent(String eventName, String body) {
@@ -387,8 +396,8 @@ public class CallSession {
             return;
         }
         generation = new Cancellation();
-        transition(CallState.LISTENING, "LISTENING");
         openAsr();
+        transition(CallState.LISTENING, "LISTENING");
     }
 
     private void openAsr() {

@@ -7,3 +7,4 @@ target/
 .DS_Store
 scripts/__pycache__/
 *.pyc
+.workbuddy/

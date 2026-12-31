@@ -63,6 +63,9 @@ public class CallController {
         if (registry.isFull()) {
             throw new IllegalStateException("Max concurrent calls reached");
         }
+        if (!esl.isConnected()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ESL is not connected");
+        }
         String callId = CallEventListener.newCallId();
         String greeting = request.greeting() == null || request.greeting().isBlank()
                 ? properties.getGreeting() : request.greeting();
@@ -99,11 +102,12 @@ public class CallController {
 
     @PostMapping("/calls/{callId}/hangup")
     public Map<String, Object> hangup(@PathVariable String callId) {
-        esl.hangup(callId);
         CallSession session = registry.get(callId);
-        if (session != null) {
-            session.onHangup("API_HANGUP");
+        if (session == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "call not found: " + callId);
         }
+        esl.hangup(callId);
+        session.onHangup("API_HANGUP");
         return Map.of("callId", callId, "result", "HANGUP_SENT");
     }
 
@@ -118,7 +122,7 @@ public class CallController {
                 ? properties.getCall().getAgentExtension() : request.agentExtension().trim();
         TransferStrategy.TransferResult result = session.transferToAgent(agent);
         if (result == null) {
-            throw new IllegalStateException("Transfer is not allowed in the current state");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Transfer is not allowed in the current state");
         }
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("callId", callId);
@@ -153,12 +157,13 @@ public class CallController {
         result.put("maxConcurrentCalls", properties.getCall().getMaxConcurrentCalls());
         result.put("audioProtocol", properties.getAudio().getProtocol());
         result.put("mysql", "OK");
-        Map<String, String> config = store.getConfig(false);
+        Map<String, String> config = configService.modelSettings();
         boolean modelConfigured = notBlank(config.get("asr_ws_url"))
                 && notBlank(config.get("llm_api_key"))
                 && notBlank(config.get("tts_ws_url"));
         result.put("modelConfigured", modelConfigured);
-        result.put("stage", "P0-audio-loopback");
+        result.put("aiMode", modelConfigured ? "online" : "offline-fallback");
+        result.put("stage", "MVP-ready");
         return result;
     }
 

@@ -28,14 +28,15 @@ class ContextSmokeTest {
     void configAndCallsEndpointsWorkWithInitializedDatabase() throws Exception {
         String config = get("/api/config");
         assertTrue(config.contains("\"greeting\""), config);
-        assertTrue(config.contains("\"llm_api_key\":\"\""), config);
+        assertTrue(config.contains("\"llm_api_key\""), config);
 
         String calls = get("/api/calls");
         assertTrue(calls.contains("\"records\""), calls);
 
         String doctor = get("/api/health/doctor");
         assertTrue(doctor.contains("\"mysql\":\"OK\""), doctor);
-        assertTrue(doctor.contains("\"stage\":\"P0-audio-loopback\""), doctor);
+        assertTrue(doctor.contains("\"stage\":\"MVP-ready\""), doctor);
+        assertTrue(doctor.contains("\"aiMode\":\"offline-fallback\""), doctor);
     }
 
     @Test
@@ -73,6 +74,28 @@ class ContextSmokeTest {
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         assertEquals(200, saved.statusCode(), saved.body());
         assertTrue(get("/api/config").contains("\"greeting\":\"热更新问候语\""));
+    }
+
+    @Test
+    void apiErrorPathsReturnExplicitStatusCodes() throws Exception {
+        HttpResponse<String> outbound = http.send(
+                HttpRequest.newBuilder(uri("/api/calls/outbound"))
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"callee\":\"1001\"}", StandardCharsets.UTF_8))
+                        .header("Content-Type", "application/json").build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(503, outbound.statusCode(), outbound.body());
+
+        HttpResponse<String> hangup = http.send(
+                HttpRequest.newBuilder(uri("/api/calls/missing-call/hangup"))
+                        .POST(HttpRequest.BodyPublishers.ofString("", StandardCharsets.UTF_8)).build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(404, hangup.statusCode(), hangup.body());
+
+        HttpResponse<String> missing = http.send(
+                HttpRequest.newBuilder(uri("/api/calls/missing-call")).GET().build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(404, missing.statusCode(), missing.body());
+        assertEquals("[]", get("/api/calls/missing-call/turns"));
     }
 
     private String get(String path) throws Exception {

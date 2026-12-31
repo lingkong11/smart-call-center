@@ -3,6 +3,7 @@ package com.smartcallcenter.ai;
 import com.smartcallcenter.config.ConfigService;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +13,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -81,6 +83,49 @@ class AiClientFactoryTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void openAiClientParsesTextSseAndPropagatesHttpErrors() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            byte[] response;
+            if (exchange.getRequestHeaders().getFirst("Authorization").contains("bad")) {
+                response = "unauthorized".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(401, response.length);
+            } else {
+                response = ("data: {\"choices\":[{\"delta\":{\"content\":\"您好\"}}]}\n\n"
+                        + "data: [DONE]\n\n").getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, response.length);
+            }
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            LlmClient ok = new OpenAiLlmClient(base, "good", "qwen-plus", new ObjectMapper());
+            LlmClient.Reply reply = ok.complete(List.of(new LlmClient.Message("user", "你好")),
+                    Map.of(), new Cancellation());
+            assertEquals("您好", reply.text());
+            assertEquals(null, reply.toolName());
+            assertThrows(IllegalStateException.class,
+                    () -> new OpenAiLlmClient(base, "bad", "qwen-plus", new ObjectMapper())
+                            .complete(List.of(new LlmClient.Message("user", "你好")), Map.of(), new Cancellation()));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void cancelledLlmRequestAndExistingEndpointAreHandled() {
+        Cancellation cancelled = new Cancellation();
+        cancelled.cancel();
+        OpenAiLlmClient client = new OpenAiLlmClient("http://127.0.0.1:1/v1/chat/completions",
+                "sk-test", "qwen-plus", new ObjectMapper());
+        assertThrows(IllegalStateException.class,
+                () -> client.complete(List.of(new LlmClient.Message("user", "你好")), Map.of(), cancelled));
     }
 
     @Test

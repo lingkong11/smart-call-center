@@ -5,6 +5,7 @@ import link.thingscloud.freeswitch.esl.InboundClient;
 import link.thingscloud.freeswitch.esl.ServerConnectionListener;
 import link.thingscloud.freeswitch.esl.inbound.option.InboundClientOption;
 import link.thingscloud.freeswitch.esl.inbound.option.ServerOption;
+import link.thingscloud.freeswitch.esl.transport.CommandResponse;
 import link.thingscloud.freeswitch.esl.transport.message.EslHeaders;
 import link.thingscloud.freeswitch.esl.transport.message.EslMessage;
 import org.slf4j.Logger;
@@ -15,6 +16,9 @@ import org.springframework.stereotype.Component;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -28,6 +32,11 @@ public class EslGateway implements ServerConnectionListener, SmartLifecycle {
 
     private final CallcenterProperties properties;
     private final CallEventListener eventListener;
+    private final ScheduledExecutorService subscriptionRetry = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "esl-subscription-retry");
+        t.setDaemon(true);
+        return t;
+    });
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile InboundClient client;
     private volatile String serverAddr;
@@ -59,6 +68,7 @@ public class EslGateway implements ServerConnectionListener, SmartLifecycle {
                 log.warn("ESL shutdown failed", e);
             }
         }
+        subscriptionRetry.shutdownNow();
     }
 
     @Override
@@ -101,15 +111,35 @@ public class EslGateway implements ServerConnectionListener, SmartLifecycle {
         serverAddr = serverOption.addr();
         connected = true;
         log.info("ESL connected: {}", serverAddr);
-        // Re-apply subscriptions once the connection is fully established so the
-        // first call after startup never races with the library's initial event command.
-        try {
-            String events = String.join(" ", properties.getEsl().getEventSubscriptions());
-            api("event", "plain " + events);
-            log.info("ESL event subscriptions applied: {}", events);
-        } catch (Exception e) {
-            log.warn("Failed to apply ESL event subscriptions: {}", e.getMessage());
-        }
+        scheduleEventSubscription(0);
+    }
+
+    /** The Netty command channel is not always ready inside onOpened; retry until subscribed. */
+    private void scheduleEventSubscription(int attempt) {
+        subscriptionRetry.schedule(() -> {
+            if (!connected) {
+                return;
+            }
+            try {
+                String events = String.join(" ", properties.getEsl().getEventSubscriptions());
+                InboundClient current = client;
+                if (current == null) {
+                    return;
+                }
+                CommandResponse response = current.setEventSubscriptions(serverAddr, "plain", events);
+                if (!response.isOk()) {
+                    throw new IllegalStateException(response.getReplyText());
+                }
+                log.info("ESL event subscriptions applied: {}", events);
+            } catch (Exception e) {
+                if (attempt < 5) {
+                    log.warn("ESL subscription attempt {} failed: {}", attempt + 1, e.getMessage());
+                    scheduleEventSubscription(attempt + 1);
+                } else {
+                    log.warn("Failed to apply ESL event subscriptions: {}", e.getMessage());
+                }
+            }
+        }, attempt == 0 ? 200 : 500, TimeUnit.MILLISECONDS);
     }
 
     @Override
@@ -175,5 +205,30 @@ public class EslGateway implements ServerConnectionListener, SmartLifecycle {
 
     public String bridge(String aLegUuid, String bLegUuid) {
         return api("uuid_bridge", EslCommand.bridge(aLegUuid, bLegUuid));
+    }
+
+    /** Checks whether a local SIP extension is currently registered on FreeSWITCH. */
+    public boolean isExtensionRegistered(String extension) {
+        try {
+            EslMessage response = requireClient().sendSyncApiCommand(serverAddr, "show",
+                    "registrations", properties.getEsl().getCommandTimeoutSeconds());
+            if (response.getBodyLines() == null) {
+                return false;
+            }
+            for (String line : response.getBodyLines()) {
+                if (line == null || line.startsWith("reg_user,") || line.isBlank()) {
+                    continue;
+                }
+                int comma = line.indexOf(',');
+                String user = comma > 0 ? line.substring(0, comma) : line.trim();
+                if (extension.equals(user)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            log.debug("Registration lookup failed for {}, letting originate decide: {}", extension, e.getMessage());
+            return true;
+        }
     }
 }

@@ -5,6 +5,7 @@ import com.smartcallcenter.fs.EslGateway;
 import com.smartcallcenter.store.entity.CallRecord;
 import com.smartcallcenter.store.service.CallRecordService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
@@ -13,6 +14,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
@@ -27,6 +29,11 @@ class TransferStrategyTest {
     private final EslGateway esl = mock(EslGateway.class);
     private final SessionRegistry registry = new SessionRegistry(new ObjectMapper(), new CallcenterProperties(), store);
     private final String callId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+    @BeforeEach
+    void setUp() {
+        when(esl.isExtensionRegistered("1002")).thenReturn(true);
+    }
 
     @AfterEach
     void tearDown() {
@@ -68,9 +75,10 @@ class TransferStrategyTest {
         TransferStrategy.TransferResult result = session.transferToAgent("1002");
         assertNotNull(result);
         assertEquals(CallState.TRANSFERRING, session.getState());
-        verify(esl, atLeastOnce()).audioForkStop(callId);
+        verify(esl, org.mockito.Mockito.never()).audioForkStop(callId);
 
         session.onAgentAnswered(result.bLegUuid());
+        verify(esl).audioForkStop(callId);
         verify(esl).bridge(callId, result.bLegUuid());
 
         session.onAgentHangup(result.bLegUuid());
@@ -92,6 +100,37 @@ class TransferStrategyTest {
 
         assertEquals(CallState.TRANSFERRING, session.getState());
         verify(strategy, times(1)).transfer(session, "1002");
+    }
+
+    @Test
+    void agentOriginateFailureReturnsToAiImmediately() {
+        when(esl.originateAgent(eq("1002"), any(), eq(callId), any()))
+                .thenReturn("-ERR USER_NOT_REGISTERED");
+        registry.setTransferStrategy(new BridgeTransferStrategy(esl));
+        CallSession session = newSession();
+        session.onChannelAnswer();
+
+        assertNull(session.transferToAgent("1002"));
+        assertEquals(CallState.LISTENING, session.getState());
+        assertEquals(0, session.getRecord().getTransferCount());
+        verify(esl, org.mockito.Mockito.never()).audioForkStop(callId);
+        org.mockito.ArgumentCaptor<com.smartcallcenter.store.entity.Turn> captor =
+                org.mockito.ArgumentCaptor.forClass(com.smartcallcenter.store.entity.Turn.class);
+        verify(store, atLeastOnce()).appendTurn(captor.capture());
+        assertTrue(captor.getAllValues().stream().anyMatch(t -> "FAILED".equals(t.getPlaybackStatus())));
+    }
+
+    @Test
+    void unregisteredAgentReturnsToAiWithoutOriginate() {
+        when(esl.isExtensionRegistered("1002")).thenReturn(false);
+        registry.setTransferStrategy(new BridgeTransferStrategy(esl));
+        CallSession session = newSession();
+        session.onChannelAnswer();
+
+        assertNull(session.transferToAgent("1002"));
+        assertEquals(CallState.LISTENING, session.getState());
+        verify(esl, org.mockito.Mockito.never()).originateAgent(any(), any(), any(), any());
+        verify(esl, org.mockito.Mockito.never()).audioForkStop(callId);
     }
 
     @Test

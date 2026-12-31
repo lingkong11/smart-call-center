@@ -13,7 +13,7 @@
 | 看板 / 任务系统 | openspec/changes/mvp-landing/tasks.md + 各 cards/T*.md |
 | 集成分支 | dev |
 | 特性分支 | feat/mvp-landing |
-| 交付物路径 | target/smart-call-center-0.0.1-SNAPSHOT.jar |
+| 交付物路径 | target/smart-call-center-0.1.0-SNAPSHOT.jar |
 | 文档根 | README.md + openspec/changes |
 
 ## 2. 命令
@@ -33,11 +33,11 @@
 
 | 模块 | 阈值 | 统计范围 | 排除项 |
 |---|---|---|---|
-| App | ≥90% | com.smartcallcenter.call, .ai, .store, .web | SmartCallCenterApplication、EslHealthIndicator |
+| App | ≥90% | com.smartcallcenter.call, .ai, .store, .web | SmartCallCenterApplication、EslHealthIndicator、WsAsrClient、WsTtsClient |
 | Server | ≥90% | com.smartcallcenter.fs（纯函数与协议解析） | EslGateway 网络适配、AudioForkEndpoint 容器回调 |
 
 - 口径：整体行覆盖率；diff 仅补充参考。
-- 排除项写进 pom.xml JaCoCo 配置并评审。
+- 排除项写进 pom.xml JaCoCo 配置并评审：网络 I/O 适配器依赖真实 ESL/WebSocket 服务端，由容器级联调与契约测试覆盖。
 - 卡级：改动文件行覆盖软检查（≥90%），不跑全局。
 - G4 / CI：全量 + 每模块硬门禁。
 

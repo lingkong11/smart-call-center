@@ -38,6 +38,14 @@ class ToolRegistryTest {
     }
 
     @Test
+    void invokeAcceptsPhoneAndBlankJson() {
+        String byPhone = registry.invoke("query_order", "{\"phone\":\"1002\"}");
+        assertTrue(byPhone.contains("20260003"), byPhone);
+        assertTrue(registry.invoke("query_order", "{}").contains("\"orders\":[]"));
+        assertTrue(registry.queryOrder(null).contains("\"orders\":[]"));
+    }
+
+    @Test
     void invokeRejectsUnknownTool() {
         assertEquals("{\"error\":\"unknown_tool\"}", registry.invoke("delete_all", "{}"));
     }

@@ -45,6 +45,7 @@ public class CallSession {
     private volatile CallState state = CallState.CREATED;
     private volatile AudioSink sink;
     private volatile AsrClient.Session asrSession;
+    private volatile String bridgeLegUuid;
     private volatile Cancellation generation = new Cancellation();
     private volatile long lastActivityMs = System.currentTimeMillis();
     private volatile long utteranceStartMs = lastActivityMs;
@@ -58,6 +59,9 @@ public class CallSession {
         this.playbackQueue = new PlaybackQueue(properties.getAudio().getMaxQueueFrames());
         this.vad = new BargeInVad(properties.getVad().getRmsThreshold(),
                 properties.getVad().getSpeechStartMs(), properties.getVad().getTailSilenceMs());
+        if (record.getTransferCount() == null) {
+            record.setTransferCount(0);
+        }
         this.context.add(new LlmClient.Message("system",
                 record.getInstructions() == null ? properties.getInstructions() : record.getInstructions()));
     }
@@ -69,6 +73,7 @@ public class CallSession {
     public long getLastActivityMs() { return lastActivityMs; }
     public int queuedFrames() { return playbackQueue.size(); }
     public long droppedFrames() { return playbackQueue.droppedFrames(); }
+    public String getBridgeLegUuid() { return bridgeLegUuid; }
 
     public void onChannelCreate(String callerNumber, String calleeNumber) {
         record.setCallerNumber(callerNumber);
@@ -187,7 +192,66 @@ public class CallSession {
     }
 
     protected void onTransferRequested() {
-        publish("TRANSFER_REQUESTED", null);
+        transferToAgent(properties.getCall().getAgentExtension());
+    }
+
+    /** Transfers the A-leg to an agent B-leg while keeping the A-leg alive for fallback. */
+    public TransferStrategy.TransferResult transferToAgent(String agentExtension) {
+        if (ended.get() || state == CallState.TRANSFERRING || registry.transferStrategy() == null
+                || record.getTransferCount() >= 3) {
+            publish("TRANSFER_LIMIT", null);
+            return null;
+        }
+        generation.cancel();
+        closeAsr();
+        playbackQueue.clear();
+        speechGenerating.set(false);
+        AudioSink current = sink;
+        if (current != null) {
+            current.killAudio();
+        }
+        try {
+            esl.audioForkStop(callId);
+        } catch (Exception e) {
+            log.debug("audio_fork stop skipped before bridge for {}: {}", callId, e.getMessage());
+        }
+        transition(CallState.TRANSFERRING, "TRANSFER_STARTED");
+        TransferStrategy.TransferResult result = registry.transferStrategy().transfer(this, agentExtension);
+        if (result != null) {
+            this.bridgeLegUuid = result.bLegUuid();
+            appendTurn("system", "转接人工坐席：" + agentExtension, false, "TRANSFERRING");
+        }
+        return result;
+    }
+
+    /** Called when the agent B-leg answers; bridges it to the waiting A-leg. */
+    public void onAgentAnswered(String bLegUuid) {
+        if (bLegUuid == null || !bLegUuid.equals(bridgeLegUuid) || ended.get()) {
+            return;
+        }
+        try {
+            esl.bridge(callId, bLegUuid);
+            publish("AGENT_BRIDGED", bLegUuid);
+        } catch (Exception e) {
+            publish("BRIDGE_ERROR", e.getMessage());
+            onAgentHangup(bLegUuid);
+        }
+    }
+
+    /** Called when the agent B-leg hangs up; restores AI media and context on the surviving A-leg. */
+    public void onAgentHangup(String bLegUuid) {
+        if (bLegUuid == null || !bLegUuid.equals(bridgeLegUuid) || ended.get()
+                || state != CallState.TRANSFERRING) {
+            return;
+        }
+        bridgeLegUuid = null;
+        int transfers = record.getTransferCount() == null ? 0 : record.getTransferCount();
+        record.setTransferCount(transfers + 1);
+        appendTurn("system", "坐席已挂断，返回 AI 会话", false, "TRANSFER_BACK");
+        generation = new Cancellation();
+        transition(CallState.LISTENING, "TRANSFER_BACK");
+        attachAudioFork();
+        openAsr();
     }
 
     public void onForkEvent(String eventName, String body) {
@@ -210,6 +274,7 @@ public class CallSession {
         }
         generation.cancel();
         closeAsr();
+        bridgeLegUuid = null;
         state = CallState.ENDED;
         vad.reset();
         playbackQueue.clear();

@@ -62,6 +62,29 @@ public final class EslCommand {
         return "{" + vars + "}user/" + callee + " " + aiExtension + " XML default";
     }
 
+    /** Originates an agent B-leg carrying bridge_to so CHANNEL_ANSWER can be routed back to the A-leg. */
+    public static String originateAgent(String agentExtension, String bLegUuid, String aLegUuid,
+                                        Map<String, String> variables) {
+        requireToken(agentExtension, "agentExtension");
+        requireToken(bLegUuid, "bLegUuid");
+        requireToken(aLegUuid, "aLegUuid");
+        StringBuilder vars = new StringBuilder()
+                .append("origination_uuid=").append(bLegUuid)
+                .append(",bridge_to=").append(aLegUuid)
+                .append(",hangup_after_bridge=false");
+        if (variables != null) {
+            for (Map.Entry<String, String> entry : variables.entrySet()) {
+                vars.append(',').append(requireToken(entry.getKey(), "variable key"))
+                        .append('=').append(entry.getValue() == null ? "" : entry.getValue().replace(",", "\\,"));
+            }
+        }
+        return "{" + vars + "}user/" + agentExtension + " " + "1000 XML default";
+    }
+
+    public static String bridge(String aLegUuid, String bLegUuid) {
+        return "uuid_bridge " + requireToken(aLegUuid, "aLegUuid") + " " + requireToken(bLegUuid, "bLegUuid");
+    }
+
     private static String escapeJson(String value) {
         if (value == null) {
             return "";

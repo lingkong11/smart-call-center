@@ -36,6 +36,7 @@ public class SessionRegistry {
     private final CallRecordService store;
     private final AiClientFactory ai;
     private final ToolRegistry tools;
+    private volatile TransferStrategy transferStrategy;
     private final AtomicInteger threadIndex = new AtomicInteger();
 
     public SessionRegistry(ObjectMapper objectMapper, CallcenterProperties properties, CallRecordService store) {
@@ -81,6 +82,15 @@ public class SessionRegistry {
 
     public ToolRegistry tools() {
         return tools;
+    }
+
+    @Autowired
+    public void setTransferStrategy(TransferStrategy transferStrategy) {
+        this.transferStrategy = transferStrategy;
+    }
+
+    public TransferStrategy transferStrategy() {
+        return transferStrategy;
     }
 
     public int activeCount() {

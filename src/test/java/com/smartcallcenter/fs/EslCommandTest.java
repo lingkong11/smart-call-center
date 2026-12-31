@@ -60,6 +60,20 @@ class EslCommandTest {
     }
 
     @Test
+    void originateAgentSetsBridgeToAndKeepsALegAlive() {
+        String bLeg = "b-leg-uuid";
+        String cmd = EslCommand.originateAgent("1002", bLeg, UUID, Map.of("voice", "default"));
+        assertTrue(cmd.startsWith("{origination_uuid=" + bLeg + ",bridge_to=" + UUID
+                + ",hangup_after_bridge=false"), cmd);
+        assertTrue(cmd.endsWith("}user/1002 1000 XML default"), cmd);
+    }
+
+    @Test
+    void bridgeConnectsBothLegs() {
+        assertEquals("uuid_bridge " + UUID + " b-leg-uuid", EslCommand.bridge(UUID, "b-leg-uuid"));
+    }
+
+    @Test
     void rejectsWhitespaceInTokens() {
         assertThrows(IllegalArgumentException.class,
                 () -> EslCommand.audioForkStart("bad uuid", "ws://app:8080/audio", UUID, true, 8000));

@@ -167,4 +167,13 @@ public class EslGateway implements ServerConnectionListener, SmartLifecycle {
     public String originate(String callId, String callee, String aiExtension, Map<String, String> variables) {
         return bgapi("originate", EslCommand.originate(callId, callee, aiExtension, variables));
     }
+
+    public String originateAgent(String agentExtension, String bLegUuid, String aLegUuid,
+                                 Map<String, String> variables) {
+        return bgapi("originate", EslCommand.originateAgent(agentExtension, bLegUuid, aLegUuid, variables));
+    }
+
+    public String bridge(String aLegUuid, String bLegUuid) {
+        return api("uuid_bridge", EslCommand.bridge(aLegUuid, bLegUuid));
+    }
 }

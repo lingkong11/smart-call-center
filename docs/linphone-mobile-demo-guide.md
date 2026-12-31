@@ -275,6 +275,7 @@ mvn package -DskipTests && docker compose up -d --build app
 1. 登录 [阿里云百炼控制台](https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key)，创建/获取 **华北2（北京）** 的 API Key（`sk-` 开头）。
 2. 在 [业务空间设置](https://bailian.console.aliyun.com/cn-beijing/settings/workspace) 查看 **Workspace ID**（新版 WSS 域名 `wss://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference` 需要它）。
 3. 确认已开通模型：`fun-asr-flash-8k-realtime`（8 kHz 电话场景 ASR）、`cosyvoice-v3-flash`（流式 TTS）、`qwen-plus`（LLM）。
+4. 把 API Key 与 Workspace ID 填入项目根目录 `.env` 的 `DASHSCOPE_API_KEY` / `DASHSCOPE_WORKSPACE_ID`（模板见 `.env.example`；`.env` 已被 `.gitignore` 忽略，切勿提交或写入日志）。
 
 > 这三个模型都是 8 kHz / 16-bit PCM 兼容（CosyVoice 设 `format=pcm, sample_rate=8000`），与项目音频契约完全一致，**无需重采样**。
 
@@ -283,15 +284,13 @@ mvn package -DskipTests && docker compose up -d --build app
 在项目根目录执行（`bailian-bridge` 使用 `bailian` profile，默认 `docker compose up -d` 不会启动它）：
 
 ```bash
-DASHSCOPE_API_KEY='<你的百炼APIKey>' \
-DASHSCOPE_WORKSPACE_ID='<你的WorkspaceID>' \
 docker compose --profile bailian up -d --build bailian-bridge
 ```
 
-> **为什么用命令行内联变量，而不是写进 `.env`？**
-> - `VAR=value command` 是 POSIX shell 的「单次命令环境变量」语法：只对紧随其后的 `docker compose` 进程生效，执行完即失效，不会污染当前 shell，也不会把密钥写入任何文件。Compose 的 `${DASHSCOPE_API_KEY:-}` 插值优先读进程环境，因此无需改 `.env` 就能注入。
-> - 本仓库安全约定不读写 `.env*` 与密钥；`.env` 虽已被 `.gitignore` 忽略，但由 mysql / freeswitch / app 共用，而 app 的模型配置实际以 MySQL `app_config`（页面 / `PUT /api/config`）为准（见上文「重要实现事实」第 1 条），往 `.env` 里填这两个变量对 app 无效，只有 `bailian-bridge` 消费它们。按需内联注入更贴近最小权限。
-> - 如果不想每次手敲，可自行把变量写入本地 `.env`（已被忽略），或用 `docker compose --env-file <密钥文件> --profile bailian ...`（该文件须先加入 `.gitignore`）；注意内联值会短暂留在 shell 历史与进程列表中，生产环境建议改用密钥管理服务。
+> **关于 `.env` 与临时覆盖**
+> - `DASHSCOPE_API_KEY` / `DASHSCOPE_WORKSPACE_ID` 已加入 `.env`（及 `.env.example` 模板），由 Compose 自动注入 `bailian-bridge`；`docker-compose.yml` 中的 `${DASHSCOPE_API_KEY:-}` 会读取该文件，无需每次在命令行重复书写。
+> - 这两个变量**只有 `bailian-bridge` 消费**；app 的 ASR/TTS/LLM 配置仍以 MySQL `app_config`（页面 / `PUT /api/config`）为准（见上文「重要实现事实」第 1 条），所以 `.env` 填好后仍需执行第 3 步。
+> - 临时换凭证时可用 `VAR=value` 内联覆盖（shell 环境变量优先于 `.env`），但注意它会短暂留在 shell 历史与进程列表中；生产环境建议改用密钥管理服务。
 
 可选环境变量（均有默认值，一般无需改）：
 

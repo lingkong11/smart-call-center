@@ -293,6 +293,7 @@ bash scripts/doctor.sh        # 另含 fs_cli / mod_audio_fork / 分机注册检
 | `TTS_WS_URL` / `TTS_TOKEN` / `TTS_VOICE`     | 是            | 豆包 seed-tts / CosyVoice | 流式 TTS 端点、凭证与音色        |
 | `APP_AUDIO_BASE_URL`                         | 否            | `ws://app:8080/audio`     | FreeSWITCH 回连 Java 的 WS 地址  |
 | `MAX_CONCURRENT_CALLS`                       | 否            | `10`                      | 全局并发上限，超限拒呼或放忙线音 |
+| `DASHSCOPE_API_KEY` / `DASHSCOPE_WORKSPACE_ID` | 仅百炼桥接    | —                         | `bailian` profile 下 `bailian-bridge` 的百炼凭证，见 `docs/linphone-mobile-demo-guide.md` |
 
 ### 页面配置项
 

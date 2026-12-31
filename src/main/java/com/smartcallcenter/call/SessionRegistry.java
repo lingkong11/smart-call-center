@@ -1,9 +1,12 @@
 package com.smartcallcenter.call;
 
+import com.smartcallcenter.ai.AiClientFactory;
+import com.smartcallcenter.ai.ToolRegistry;
 import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.store.service.CallRecordService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -31,12 +34,22 @@ public class SessionRegistry {
     private final ObjectMapper objectMapper;
     private final CallcenterProperties properties;
     private final CallRecordService store;
+    private final AiClientFactory ai;
+    private final ToolRegistry tools;
     private final AtomicInteger threadIndex = new AtomicInteger();
 
     public SessionRegistry(ObjectMapper objectMapper, CallcenterProperties properties, CallRecordService store) {
+        this(objectMapper, properties, store, null, null);
+    }
+
+    @Autowired
+    public SessionRegistry(ObjectMapper objectMapper, CallcenterProperties properties, CallRecordService store,
+                           AiClientFactory ai, ToolRegistry tools) {
         this.objectMapper = objectMapper;
         this.properties = properties;
         this.store = store;
+        this.ai = ai;
+        this.tools = tools;
         this.executor = Executors.newFixedThreadPool(
                 Math.max(4, properties.getCall().getMaxConcurrentCalls() * 2),
                 r -> {
@@ -60,6 +73,14 @@ public class SessionRegistry {
 
     public ObjectMapper objectMapper() {
         return objectMapper;
+    }
+
+    public AiClientFactory ai() {
+        return ai;
+    }
+
+    public ToolRegistry tools() {
+        return tools;
     }
 
     public int activeCount() {

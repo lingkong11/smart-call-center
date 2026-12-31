@@ -15,7 +15,7 @@ class OfflineAiClientsTest {
 
     @Test
     void offlineTtsGeneratesTwentyMillisecondPcmFrames() {
-        OfflineTtsClient tts = new OfflineTtsClient();
+        OfflineTtsClient tts = new OfflineTtsClient(new byte[0]);
         List<byte[]> frames = new ArrayList<>();
         tts.synthesize("您好，我是智能语音助手", "default", frames::add, new Cancellation());
         assertEquals(20, frames.size());
@@ -30,8 +30,49 @@ class OfflineAiClientsTest {
     }
 
     @Test
-    void cancellationStopsTtsFrames() {
+    void offlineTtsStreamsPreRecordedPcmInFrames() {
+        byte[] pcm = new byte[320 * 3 + 100];
+        for (int i = 0; i < pcm.length; i++) {
+            pcm[i] = (byte) (i % 127 + 1);
+        }
+        OfflineTtsClient tts = new OfflineTtsClient(pcm);
+        List<byte[]> frames = new ArrayList<>();
+        tts.synthesize("预录音", "default", frames::add, new Cancellation());
+        assertEquals(4, frames.size());
+        for (byte[] frame : frames) {
+            assertEquals(320, frame.length);
+        }
+        assertEquals(pcm[0], frames.get(0)[0]);
+        for (int i = 100; i < 320; i++) {
+            assertEquals(0, frames.get(3)[i]);
+        }
+    }
+
+    @Test
+    void bundledVoiceResourceIsLoadedAndCancellable() {
         OfflineTtsClient tts = new OfflineTtsClient();
+        assertTrue(tts.pcmBytes() > 100_000, "bundled pre-recorded PCM should be present");
+        Cancellation cancellation = new Cancellation();
+        List<byte[]> frames = new ArrayList<>();
+        tts.synthesize("开场白", "default", frame -> {
+            frames.add(frame);
+            if (frames.size() == 30) {
+                cancellation.cancel();
+            }
+        }, cancellation);
+        assertEquals(30, frames.size());
+        boolean hasSignal = false;
+        for (byte[] frame : frames) {
+            for (byte b : frame) {
+                hasSignal |= b != 0;
+            }
+        }
+        assertTrue(hasSignal);
+    }
+
+    @Test
+    void cancellationStopsTtsFrames() {
+        OfflineTtsClient tts = new OfflineTtsClient(new byte[0]);
         Cancellation cancellation = new Cancellation();
         List<byte[]> frames = new ArrayList<>();
         tts.synthesize("长文本", "default", frame -> {

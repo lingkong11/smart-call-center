@@ -304,7 +304,7 @@ bash scripts/doctor.sh        # 另含 fs_cli / mod_audio_fork / 分机注册检
 | 话术 | 开场白 `greeting`、系统提示词 `instructions`、兜底话术、静默引导语与超时秒数 |
 | 呼叫 | AI 分机 `1000`、坐席分机 `1002`、外呼主叫、最大并发、DTMF 转人工键           |
 | VAD  | RMS 阈值、起话持续 ms、尾点静音 ms、打断开关                                 |
-| 操作 | 保存 / 恢复默认 / 测试模型连通性 / 查看健康检查状态                          |
+| 操作 | 保存 / 恢复默认 / 查看健康检查状态                                          |
 
 ### 音频契约
 
@@ -334,7 +334,6 @@ bash scripts/doctor.sh        # 另含 fs_cli / mod_audio_fork / 分机注册检
 | 方法          | 路径                           | 说明                                                      |
 | ------------- | ------------------------------ | --------------------------------------------------------- |
 | `GET` / `PUT` | `/api/config`                  | 读取 / 保存配置页项（密钥脱敏回显）                       |
-| `POST`        | `/api/config/test`             | 测试当前 ASR / LLM / TTS 连通性                           |
 | `GET`         | `/api/calls`                   | 通话列表（支持状态筛选与分页）                            |
 | `GET`         | `/api/calls/{callId}`          | 单通详情与状态                                            |
 | `GET`         | `/api/calls/{callId}/turns`    | 逐轮文本、打断标记与延迟拆分                              |

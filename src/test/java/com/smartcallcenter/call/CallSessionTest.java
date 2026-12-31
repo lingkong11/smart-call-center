@@ -37,7 +37,8 @@ class CallSessionTest {
 
     private final CallRecordService store = mock(CallRecordService.class);
     private final EslGateway esl = mock(EslGateway.class);
-    private final SessionRegistry registry = new SessionRegistry(new ObjectMapper(), new CallcenterProperties(), store);
+    private final SessionRegistry registry = new SessionRegistry(new ObjectMapper(), new CallcenterProperties(), store,
+            stubFactory(new OfflineAsrClient(), new OfflineLlmClient(), new OfflineTtsClient(new byte[0])), null);
     private final String callId = "11111111-2222-3333-4444-555555555555";
 
     @AfterEach

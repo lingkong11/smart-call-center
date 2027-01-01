@@ -11,3 +11,5 @@
 | T6 | 兜底降级、覆盖率、验收脚本与文档收口 | in_review | T5 |
 
 每卡单会话可完成，改动控制在 400 行以内，完成后转 `in_review` 并提交独立 commit。
+
+> 归档记录：2027-01-01 通过 `openspec archive mvp-landing --yes` 归档为 `2027-01-01-mvp-landing`。G4 全量复核与落地证据见 `evidence.md` 第 8、9 节；按安全边界，卡状态保留 `in_review`，不自动置为 `done`。

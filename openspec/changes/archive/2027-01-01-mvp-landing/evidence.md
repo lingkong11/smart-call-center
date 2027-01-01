@@ -87,10 +87,23 @@ MSYS_NO_PATHCONV=1 docker run --rm --network container:smart-call-center-freeswi
 | T3 | `14c406a` | `CallSession` 接入 AI 管线与状态机留档 |
 | T4 | `30671c7` | `originate + uuid_bridge` 转人工与挂断回切 |
 | T5 | `60a62ae` | 操作配置前端与转人工控制接口 |
-| T6 | 本卡提交 | 兜底降级、覆盖率、验收脚本与文档收口 |
+| T6 | `4cbe973` | 兜底降级、覆盖率、验收脚本与文档收口 |
+| 后续 | `387468f` | 预录音离线 TTS、百炼协议桥接与手机演示手册 |
+| 后续 | `2bded39` | 百炼桥接凭证改由 `.env` 提供并同步启动说明 |
+| 后续 | `e4116b0` | 允许 RTP auto-adjust 以恢复 Docker NAT 下上行语音 |
 
 ## 7. 外部依赖边界
 
 - 未接入运营商 SIP Trunk 与真实手机号。
-- 在线模型（百炼 Fun-ASR / qwen-plus / 豆包 seed-tts）需真实密钥与网络，本环境以 `offline-fallback` 验证全链路；单测通过本地 `HttpServer` 验证 OpenAI SSE 解析。
+- 在线模型（百炼 Fun-ASR / qwen-plus / CosyVoice）需真实密钥与网络；早期以 `offline-fallback` 验证全链路，后续已用真实百炼凭证完成三条上游链路实测（见第 8 节）；单测另通过本地 `HttpServer` 验证 OpenAI SSE 解析。
 - 坐席 `1002` 真实注册后的桥接与挂断回切需软电话或双 UA 复测；单测已覆盖 `onAgentAnswered` / `onAgentHangup` 状态迁移与 `audio_fork` 重挂。
+
+## 8. G4 全量复核与在线联调（2027-01-01）
+
+- 证据树：`T_g4 = d4fda3d3284bc2cfe420ade449d3a2b2d5983ffb`（feat/mvp-landing HEAD `e4116b0`）
+- 环境指纹：JDK 17.0.10、Maven 3.9.6、Docker 29.9.3、MySQL 8.0、FreeSWITCH 1.10 + hoyinli26/mod_audio_fork
+- `mvn -q verify`：77 项测试全通过（0 failures / 0 errors）；JaCoCo 行覆盖 TOTAL 1119/1194 = 93.7%，App 980/1049 = 93.4%，Server 139/145 = 95.9%，均高于 90% 门禁。
+- `dev_loop_lint.py --root . --dupes`：lint clean，零 block。
+- 契约对齐：P0 环回自检 `passed: true`（REGISTER 200 / INVITE 200 / 195 RTP 包 / rms 1707）；Docker NAT 上行对照证明 `disable-rtp-auto-adjust=false` 修复后 Java 收到 577 帧、中位 RMS 9049.8、543 帧超 VAD 阈值 600，且触发 `ASR finish requested` → `task-finished`；提交 `e4116b0`。
+- 百炼在线链路实测：TTS `cosyvoice-v3-flash` 225 帧 / 72000 字节 PCM；该 PCM 回灌 ASR `fun-asr-flash-8k-realtime` 识别文本完全一致（`is_final=true`）；LLM `qwen-plus` 兼容 SSE HTTP 200 + `[DONE]`。应用侧已通过 `PUT /api/config` 写入 8 项配置，`/api/health/doctor` 为 `modelConfigured: true`、`aiMode: online`。
+- 归档：`openspec archive mvp-landing --yes` → `openspec/changes/archive/2027-01-01-mvp-landing`（无 specs delta 需同步）。

@@ -21,7 +21,30 @@ class ArchitectureBoundaryTest {
                 "com.smartcallcenter.store.entity.", "com.smartcallcenter.store.mapper.",
                 "com.smartcallcenter.web.");
         for (String file : List.of("ai/core/LlmClient.java", "ai/core/OfflineLlmClient.java",
-                "ai/core/OpenAiLlmClient.java", "common/Cancellation.java")) {
+                "ai/core/OpenAiLlmClient.java", "ai/core/RetrievalAugmentor.java",
+                "ai/core/IntentParser.java", "ai/core/AgentLoop.java",
+                "ai/core/ConversationEngine.java", "ai/core/TurnMetricsSink.java",
+                "common/Cancellation.java")) {
+            String source = read(file);
+            for (String token : forbidden) {
+                assertFalse(source.contains("import " + token),
+                        file + " must not import " + token);
+            }
+        }
+    }
+
+    @Test
+    void knowledgeAndAiCoreNeverDependOnChannelMediaOrStoreImplementations() throws Exception {
+        List<String> forbidden = List.of(
+                "com.smartcallcenter.call.", "com.smartcallcenter.media.",
+                "com.smartcallcenter.ai.voice.", "com.smartcallcenter.ai.channel.",
+                "com.smartcallcenter.store.entity.", "com.smartcallcenter.store.mapper.",
+                "com.smartcallcenter.web.");
+        for (String file : List.of(
+                "knowledge/HybridRetriever.java", "knowledge/KnowledgeService.java",
+                "knowledge/PgVectorSearch.java", "knowledge/EsBm25Search.java",
+                "knowledge/RrfFuser.java", "knowledge/EsIndexClient.java",
+                "knowledge/EmbeddingClient.java", "knowledge/api/NoOpKnowledgeRetriever.java")) {
             String source = read(file);
             for (String token : forbidden) {
                 assertFalse(source.contains("import " + token),

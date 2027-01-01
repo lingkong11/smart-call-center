@@ -12,6 +12,7 @@ import com.smartcallcenter.ai.voice.WsTtsClient;
 
 import com.smartcallcenter.config.ConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -70,6 +71,12 @@ public class AiClientFactory {
     public LlmClient llm() {
         refresh();
         return llm;
+    }
+
+    /** Stable bean for the AI kernel; resolves the active online/offline adapter on each call. */
+    @Bean
+    public LlmClient llmClient() {
+        return (messages, tools, cancellation) -> llm().complete(messages, tools, cancellation);
     }
 
     public TtsClient tts() {

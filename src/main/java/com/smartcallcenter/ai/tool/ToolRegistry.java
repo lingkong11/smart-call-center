@@ -16,7 +16,7 @@ import java.util.Map;
 
 /** Business tools exposed to the LLM through OpenAI-compatible function calling. */
 @Component
-public class ToolRegistry {
+public class ToolRegistry implements ToolExecutor {
 
     public static final String QUERY_ORDER = "query_order";
 

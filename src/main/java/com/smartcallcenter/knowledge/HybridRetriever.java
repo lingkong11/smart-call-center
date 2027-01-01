@@ -24,8 +24,8 @@ import java.util.concurrent.TimeoutException;
 public class HybridRetriever implements KnowledgeRetriever {
 
     public static final long TOTAL_DEADLINE_MS = 250L;
-    private static final long PHASE1_BUDGET_MS = 120L;
-    private static final long PHASE2_BUDGET_MS = 120L;
+    private static final long PHASE1_BUDGET_MS = 150L;
+    private static final long PHASE2_BUDGET_MS = 100L;
 
     private final RetrievalRequestNormalizer normalizer;
     private final EmbeddingClient embeddingClient;

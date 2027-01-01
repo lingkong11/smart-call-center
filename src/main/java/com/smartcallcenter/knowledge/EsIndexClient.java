@@ -17,11 +17,14 @@ import java.util.Map;
 @Component
 public class EsIndexClient {
 
+    /** Index management and writes are not part of the real-time 250 ms retrieval deadline. */
+    private static final int ADMIN_TIMEOUT_MS = 5000;
+
     private final KnowledgeProperties properties;
     private final ThirdPartyInvoker invoker;
     private final ObjectMapper objectMapper;
     private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofMillis(150)).build();
+            .connectTimeout(Duration.ofMillis(1000)).build();
 
     public EsIndexClient(KnowledgeProperties properties, ThirdPartyInvoker invoker, ObjectMapper objectMapper) {
         this.properties = properties;
@@ -34,7 +37,7 @@ public class EsIndexClient {
         KnowledgeProperties.Es cfg = properties.getEs();
         String endpoint = cfg.getUrl() + "/" + cfg.getIndex();
         boolean exists = invoker.invoke("elasticsearch", "index_exists", endpoint, "",
-                () -> status("HEAD", endpoint, "", cfg.getTimeoutMs()) == 200);
+                () -> status("HEAD", endpoint, "", ADMIN_TIMEOUT_MS) == 200);
         if (exists) {
             return;
         }
@@ -51,7 +54,7 @@ public class EsIndexClient {
                         "index_version", Map.of("type", "keyword"))));
         String json = objectMapper.writeValueAsString(mapping);
         invoker.invoke("elasticsearch", "create_index", endpoint, json, () -> {
-            int code = status("PUT", endpoint, json, cfg.getTimeoutMs());
+            int code = status("PUT", endpoint, json, ADMIN_TIMEOUT_MS);
             if (code >= 400 && code != 400) {
                 throw new IllegalStateException("elasticsearch HTTP " + code);
             }
@@ -72,7 +75,7 @@ public class EsIndexClient {
         body.put("content", chunk.getContent());
         body.put("index_version", "v" + doc.getVersion());
         String json = objectMapper.writeValueAsString(body);
-        invoker.invoke("elasticsearch", "index", endpoint, json, () -> send("PUT", endpoint, json, cfg.getTimeoutMs()));
+        invoker.invoke("elasticsearch", "index", endpoint, json, () -> send("PUT", endpoint, json, ADMIN_TIMEOUT_MS));
     }
 
     public void deleteDoc(long docId, long tenantId) throws Exception {
@@ -83,7 +86,7 @@ public class EsIndexClient {
                         Map.of("term", Map.of("tenant_id", tenantId)),
                         Map.of("term", Map.of("doc_id", docId)))))));
         invoker.invoke("elasticsearch", "delete_by_query", endpoint, json,
-                () -> send("POST", endpoint, json, cfg.getTimeoutMs()));
+                () -> send("POST", endpoint, json, ADMIN_TIMEOUT_MS));
     }
 
     public String query(String queryText, int size, long tenantId) throws Exception {

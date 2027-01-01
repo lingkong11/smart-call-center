@@ -10,7 +10,7 @@ spring:
   application:
     name: smart-call-center
   datasource:
-    url: jdbc:postgresql://${PG_HOST:postgres}:${PG_PORT:5432}/${PG_DATABASE:call_center}
+    url: jdbc:postgresql://${PG_HOST:postgres}:${PG_PORT:5432}/${PG_DATABASE:call_center}?stringtype=unspecified
     username: ${PG_USER:callcenter}
     password: ${PG_PASSWORD:callcenter}
     driver-class-name: org.postgresql.Driver
@@ -93,7 +93,7 @@ callcenter:
     es:
       url: ${ES_URL:http://elasticsearch:9200}
       index: ${ES_INDEX:knowledge_chunk_v1}
-      timeout-ms: 120
+      timeout-ms: ${ES_TIMEOUT_MS:200}
 
 logging:
   level:

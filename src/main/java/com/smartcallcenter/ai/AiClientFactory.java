@@ -41,7 +41,6 @@ public class AiClientFactory {
     public AiClientFactory(ConfigService config, ObjectMapper objectMapper) {
         this.config = config;
         this.objectMapper = objectMapper;
-        refresh();
     }
 
     public synchronized void refresh() {

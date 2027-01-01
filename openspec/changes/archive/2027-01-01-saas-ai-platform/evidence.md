@@ -126,3 +126,26 @@ TREE     : 2111ad2ae984469ac20f3d14362a2a2855b3b780 (merge commit HEAD^{tree})
            归档至 openspec/changes/archive/2027-01-01-saas-ai-platform（--skip-specs，
            8 份 delta spec 采用 SHALL/WHEN-THEN 格式，未生成 openspec/specs 主规格）
 ```
+
+## 8. 四容器联调实测与缺陷修复（2027-01-01 14:43）
+
+本机 Docker 29.9.3 守护进程就绪后，按 `bash scripts/private-init.sh` → `bash scripts/doctor.sh` 从零实测 postgres(pgvector:pg17) / elasticsearch(8.19.27 + 同版本 IK) / freeswitch(1.10.12 + mod_audio_fork) / app 四容器，发现并修复下列真实环境缺陷；G4.5 原「未覆盖」容器联调项至此补齐：
+
+| # | 现象 | 根因 | 修复 |
+|---|---|---|---|
+| 1 | app 复用旧 MySQL 镜像，报 `UnknownHostException: mysql` | `private-init.sh` 无离线 tar 时未传 `--build` | 非离线模式默认 `--build`，离线模式保持 `--no-build` |
+| 2 | ES 绑定 `127.0.0.1:9200` 失败 | Windows/WSL 保留端口段 9190–9289 | ES 不暴露宿主机端口，`doctor.sh` 经 `docker compose exec -T elasticsearch` 自检 |
+| 3 | Flyway 未执行，报 `relation "app_config" does not exist` | Boot 4.2 将 Flyway 自动配置拆至 `spring-boot-starter-flyway`；且 `AiClientFactory` 构造器抢在迁移前读库 | `pom.xml` 新增 `spring-boot-starter-flyway`；移除 `AiClientFactory` 构造器中的 `refresh()`（访问器已按需刷新） |
+| 4 | V1 `ON CONFLICT (config_key)` 报错 | T2 将 `app_config` 主键改为 `(tenant_id, config_key)` 后冲突目标未同步 | 改为 `ON CONFLICT (tenant_id, config_key)` |
+| 5 | PG 驱动拒绝 `TIMESTAMPTZ → LocalDateTime` | 实体统一使用 `LocalDateTime`，DDL 用带时区类型 | V1–V4 全部改为 `TIMESTAMP` |
+| 6 | 切片写入报 `column "embedding" is of type vector but expression is of type character varying` | pgvector 字面量以 VARCHAR 参数提交 | JDBC URL 加 `?stringtype=unspecified` |
+| 7 | ES 首次建索引 132 ms、检索 131–176 ms 超时 | 管理/写入操作复用检索 120 ms 预算，单节点冷启动偏紧 | `EsIndexClient` 管理操作独立 5 s 超时；ES 查询超时与阶段预算调整为 200/150/100 ms（总硬 deadline 仍 250 ms）；`private-init.sh` 增加 3 次检索预热 |
+| 8 | 首次 doctor 440 Hz 环回偶发静音 | ESL 订阅/首次 audio_fork 尚未就绪 | `doctor.sh` 环回最多重试 2 次 |
+
+实测结果：
+
+- `bash scripts/private-init.sh` → exit 0：`1|默认租户`；初始知识文档 `docId=1 version=1 chunkCount=1 duplicate=false esSynced=true`；`retrieval warmup: OK`；`private init complete: tenant=1 mode=private`；重复执行幂等。
+- `bash scripts/doctor.sh` → exit 0：`/actuator/health` UP；`/api/health/doctor` `postgres=OK`、`eslConnected=true`、`audioProtocol=binary`；pgvector 扩展 OK、Flyway 4 条迁移成功；ES `status=green`、`analysis-ik`、`ik_smart` 分词 OK；`mod_audio_fork: OK`；440 Hz 环回 `register_status=200 / invite_status=200 / rtp_packets=147 / rms=2520.0 / tone_detected=true / passed=true`。
+- 统一检索与 IM：`/api/v1/retrieval` 命中知识片段 `chunkId=1 source=ES latencyMs=82`，无可用 Embedding 凭证时按设计降级 `EMBEDDING_TIMEOUT`；`/api/v1/im/chat` 返回相同知识片段，验证多渠道共用检索契约。
+- 门禁复跑：`mvn -q verify` 151 测试 0 失败 / 0 错误 / 0 跳过，行覆盖 92.20%（2340/2538）；`dev_loop_lint.py --root . --dupes` clean；`bash -n` 通过。
+- 最新产物：`target/smart-call-center-0.1.0-SNAPSHOT.jar`，35351204 bytes，SHA256 `10ed3013007f69fa158c081ec214efe9b6195473c9103a35aac4cbd1c8e726d6`。

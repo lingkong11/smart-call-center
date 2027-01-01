@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS usage_events (
     metric VARCHAR(48) NOT NULL,
     metric_value DOUBLE PRECISION NOT NULL,
     unit VARCHAR(16) NOT NULL,
-    occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    occurred_at TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (id, occurred_at)
 ) PARTITION BY RANGE (occurred_at);
 
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS third_party_call_log (
     retry_count INT NOT NULL DEFAULT 0,
     error_code VARCHAR(64),
     error_message_masked TEXT,
-    occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    occurred_at TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (id, occurred_at)
 ) PARTITION BY RANGE (occurred_at);
 
@@ -60,6 +60,6 @@ CREATE TABLE IF NOT EXISTS call_metrics (
     fallback_count INT NOT NULL DEFAULT 0,
     tool_call_count INT NOT NULL DEFAULT 0,
     rag_hit_count INT NOT NULL DEFAULT 0,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_call_metrics_tenant_created ON call_metrics (tenant_id, created_at);

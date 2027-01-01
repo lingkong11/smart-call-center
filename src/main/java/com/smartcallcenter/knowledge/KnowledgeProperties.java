@@ -33,7 +33,7 @@ public class KnowledgeProperties {
     public static class Es {
         private String url = "http://elasticsearch:9200";
         private String index = "knowledge_chunk_v1";
-        private int timeoutMs = 120;
+        private int timeoutMs = 200;
 
         public String getUrl() { return url; }
         public void setUrl(String url) { this.url = url; }

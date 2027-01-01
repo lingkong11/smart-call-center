@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS tenant (
     name VARCHAR(128) NOT NULL,
     mode VARCHAR(16) NOT NULL DEFAULT 'saas',
     active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS tenant_user (
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS tenant_user (
     api_key_hash VARCHAR(128),
     role VARCHAR(32) NOT NULL DEFAULT 'admin',
     active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (tenant_id, username)
 );
 
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS app_config (
     config_value TEXT,
     is_secret BOOLEAN NOT NULL DEFAULT FALSE,
     category VARCHAR(32) NOT NULL DEFAULT 'general',
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (tenant_id, config_key)
 );
 CREATE INDEX IF NOT EXISTS idx_app_config_tenant_updated ON app_config (tenant_id, updated_at);
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS script_version (
     instructions TEXT,
     stages JSONB NOT NULL DEFAULT '[]'::jsonb,
     active BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (tenant_id, version)
 );
 
@@ -55,12 +55,12 @@ CREATE TABLE IF NOT EXISTS calls (
     greeting TEXT,
     instructions TEXT,
     voice VARCHAR(64),
-    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    answered_at TIMESTAMPTZ,
-    ended_at TIMESTAMPTZ,
+    started_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    answered_at TIMESTAMP,
+    ended_at TIMESTAMP,
     end_reason VARCHAR(64),
     transfer_count INT NOT NULL DEFAULT 0,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_calls_tenant_created ON calls (tenant_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_calls_started_at ON calls (started_at);
@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS turns (
     asr_ms INT,
     llm_ms INT,
     tts_ms INT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_turns_tenant_created ON turns (tenant_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_turns_call_seq ON turns (call_id, seq);
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS orders (
     amount NUMERIC(10, 2),
     product VARCHAR(128),
     eta VARCHAR(64),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_orders_tenant_created ON orders (tenant_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_orders_phone ON orders (customer_phone);
@@ -120,7 +120,7 @@ INSERT INTO app_config (config_key, tenant_id, config_value, is_secret, category
   ('tts_ws_url', 1, '', FALSE, 'model'),
   ('tts_token', 1, '', TRUE, 'model'),
   ('tts_voice', 1, '', FALSE, 'model')
-ON CONFLICT (config_key) DO NOTHING;
+ON CONFLICT (tenant_id, config_key) DO NOTHING;
 
 INSERT INTO orders (order_no, tenant_id, customer_phone, status, amount, product, eta) VALUES
   ('20260001', 1, '1001', '已发货', 299.00, '智能降噪耳机', '预计明日送达'),

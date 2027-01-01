@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS knowledge_doc (
     content_hash VARCHAR(64) NOT NULL,
     status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
     es_synced BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (tenant_id, doc_key, version)
 );
 CREATE INDEX IF NOT EXISTS idx_knowledge_doc_tenant_created ON knowledge_doc (tenant_id, created_at);
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS knowledge_chunk (
     content TEXT NOT NULL,
     embedding vector(1024) NOT NULL,
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (tenant_id, doc_id, chunk_index)
 );
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunk_tenant_doc ON knowledge_chunk (tenant_id, doc_id);

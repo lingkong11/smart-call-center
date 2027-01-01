@@ -16,6 +16,8 @@ if [[ -d "$OFFLINE_DIR" ]] && compgen -G "$OFFLINE_DIR/*.tar" > /dev/null; then
     docker load -i "$archive"
   done
   COMPOSE_UP_ARGS+=(--no-build)
+else
+  COMPOSE_UP_ARGS+=(--build)
 fi
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -51,6 +53,20 @@ curl -fsS -X POST "$BASE/api/v1/knowledge/docs" \
   -H 'Content-Type: application/json' \
   -d '{"docKey":"private-welcome","title":"私有化部署欢迎语与常见问题","content":"您好，欢迎使用智能语音客服。可以查询订单、了解退换货政策，也可以说转人工联系坐席。订单查询需要提供八位订单号。"}'
 echo
+
+echo "== warming hybrid retrieval =="
+WARMED=0
+for attempt in 1 2 3; do
+  if curl -fsS -X POST "$BASE/api/v1/retrieval" \
+    -H 'Content-Type: application/json' \
+    -d '{"channel":"IM","sessionId":"private-warmup","query":"订单查询需要提供什么","topK":3,"timeoutMs":250}' \
+    | grep -q '"hits":\[{'; then
+    WARMED=1
+    break
+  fi
+  sleep 1
+done
+test "$WARMED" = "1" && echo "retrieval warmup: OK"
 
 echo "== checking local extension dialplan =="
 $COMPOSE exec -T freeswitch fs_cli -x "sofia status profile internal reg"

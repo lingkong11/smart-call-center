@@ -23,6 +23,6 @@ CREATE TABLE IF NOT EXISTS call_insight (
     goal_achieved BOOLEAN NOT NULL DEFAULT FALSE,
     qa_advice TEXT,
     trace_id VARCHAR(64),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_call_insight_tenant_created ON call_insight (tenant_id, created_at);

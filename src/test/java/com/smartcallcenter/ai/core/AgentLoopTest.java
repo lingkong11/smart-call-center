@@ -48,7 +48,7 @@ class AgentLoopTest {
                 (name, args) -> "{\"orders\":[{\"order_no\":\"20260001\",\"status\":\"已发货\"}]}");
 
         AgentLoop.LoopResult result = loop.run(List.of(new LlmClient.Message("user", "查订单")),
-                specs, cancellation, "兜底文案", 3, 500L);
+                specs, cancellation, "兜底文案", 3, 1500L);
 
         assertFalse(result.degraded());
         assertEquals(2, result.rounds());

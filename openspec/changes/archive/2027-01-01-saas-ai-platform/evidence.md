@@ -91,10 +91,38 @@
 | T9 | `16f2d48` | 语音渠道接入内核与挂机分析 |
 | T10 | `0beef52` | 控制台查询页与脱敏 CSV 导出 |
 | T11 | `3532f5e` | 四容器部署、IK 镜像与私有化交付 |
-| T12 | 本卡提交 | G4 全量门禁与证据收口 |
+| T12 | `ffbafe5` | G4 全量门禁与证据收口 |
 
 ## 6. 未覆盖项与后续动作
 
 1. **容器级联调未执行**：本机 Docker 守护进程不可用（`npipe:////./pipe/dockerDesktopLinuxEngine`）。真实 PostgreSQL + pgvector 扩展、Flyway V1–V4 实库迁移、ES 8.19.27 + IK `_analyze`、四容器 `doctor.sh` 全项与 440 Hz 环回需在具备 Docker 的环境复跑；当前由 H2 PostgreSQL 模式、`schema-test.sql` 与 Mockito/契约测试替代。
 2. **真实线路与计费不在本版范围**：仅保留 `TrunkProvider`、`CallPolicy`、`SessionStore` 插槽；不做计费，仅记录时长与指标。
-3. **状态收口**：12 张卡在 `tasks.md` 中同步为 `in_review`（`done` 仅用户可置）；归档与合并 `dev` 属 G4.5，待下一步执行，不 push、不打 tag、不部署生产。
+3. **状态收口**：12 张卡在 `tasks.md` 中同步为 `in_review`（`done` 仅用户可置）；不 push、不打 tag、不部署生产。
+
+## 7. G4.5 交付记录
+
+```text
+产物     : target/smart-call-center-0.1.0-SNAPSHOT.jar
+版本/分支: dev @ dd6ebb6 merge(2027-01-01-saas-ai-platform): 合并已归档的 AI 平台化改动到 dev
+API      : http://localhost:8080（docker compose up -d --build 后）
+           /api/v1/knowledge/docs、/api/v1/retrieval、/api/v1/im/chat、
+           /api/v1/telemetry/**、/api/calls/**、/api/config、/api/health/doctor
+HEALTH   : /actuator/health + /api/health/doctor（postgres、eslConnected、modelConfigured、aiMode）；
+           bash scripts/doctor.sh 覆盖 pgvector、ES/IK、ESL、mod_audio_fork、模型探测与 440 Hz 环回
+SIZE     : 35273979 bytes
+SHA256   : d3c3420d82c0f1c7df5f79079df203bb9a6d33914ea66351f6155b31a69be9d6
+签名     : 不适用（Spring Boot 可执行 jar，无代码签名）
+构建时间 : 2027-01-01T13:29:36+08:00
+构建命令 : mvn package -DskipTests
+TREE     : 2111ad2ae984469ac20f3d14362a2a2855b3b780 (merge commit HEAD^{tree})
+复用     : 复用 G4 tree d0155c4db998a6571c3975643f83bbf53c985a93 的全量 mvn -q verify
+           （2027-01-01 13:06，151 测试、92.20% 行覆盖、lint clean），env e6b82aa044d13d95；
+           evidence_reuse.py merge-check 判定 reusable（差异只在归档文档路径）；
+           合并后 mvn -q test-compile、ContextSmokeTest 与 dev_loop_lint.py --dupes 均通过
+未覆盖   : 本机 Docker 守护进程未运行，四容器级联调（真实 PostgreSQL/pgvector + Flyway、
+           ES 8.19.27/IK 分词、doctor.sh 全项、440 Hz 环回）未实测；
+           在具备 Docker 的环境执行：bash scripts/doctor.sh && bash scripts/private-init.sh
+归档说明 : openspec archive 在 Windows 上整目录 rename 遇 EBUSY，改用逐文件 git mv
+           归档至 openspec/changes/archive/2027-01-01-saas-ai-platform（--skip-specs，
+           8 份 delta spec 采用 SHALL/WHEN-THEN 格式，未生成 openspec/specs 主规格）
+```

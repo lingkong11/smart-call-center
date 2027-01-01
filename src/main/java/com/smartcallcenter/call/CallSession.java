@@ -6,7 +6,10 @@ import com.smartcallcenter.media.PlaybackQueue;
 import com.smartcallcenter.ai.voice.AsrClient;
 import com.smartcallcenter.media.BargeInVad;
 import com.smartcallcenter.common.Cancellation;
+import com.smartcallcenter.ai.core.ConversationEngine;
+import com.smartcallcenter.ai.core.InsightAnalyzer;
 import com.smartcallcenter.ai.core.LlmClient;
+import com.smartcallcenter.ai.channel.VoiceChannelAdapter;
 import com.smartcallcenter.ai.voice.OfflineAsrClient;
 import com.smartcallcenter.ai.core.OfflineLlmClient;
 import com.smartcallcenter.ai.voice.OfflineTtsClient;
@@ -14,6 +17,8 @@ import com.smartcallcenter.ai.tool.ToolRegistry;
 import com.smartcallcenter.ai.voice.TtsClient;
 import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.fs.EslGateway;
+import com.smartcallcenter.integration.TraceContext;
+import com.smartcallcenter.security.TenantContext;
 import com.smartcallcenter.store.entity.CallRecord;
 import com.smartcallcenter.store.entity.Turn;
 import org.slf4j.Logger;
@@ -33,6 +38,7 @@ public class CallSession {
     private static final Logger log = LoggerFactory.getLogger(CallSession.class);
 
     private final String callId;
+    private final String traceId = TraceContext.current();
     private final CallRecord record;
     private final SessionRegistry registry;
     private final CallcenterProperties properties;
@@ -307,7 +313,29 @@ public class CallSession {
             log.debug("audio_fork stop skipped for {}: {}", callId, e.getMessage());
         }
         publish("ENDED", record.getEndReason());
+        finalizePostCall();
         registry.remove(callId);
+    }
+
+    private void finalizePostCall() {
+        try {
+            List<Turn> turns = registry.store().listTurns(callId);
+            if (registry.metrics() != null) {
+                int ragHits = (int) turns.stream()
+                        .filter(t -> Boolean.TRUE.equals(t.getRagHit())).count();
+                registry.metrics().summarize(record, turns, traceId, ragHits);
+            }
+            if (registry.insightAnalyzer() != null) {
+                List<InsightAnalyzer.TurnView> views = turns.stream()
+                        .map(t -> new InsightAnalyzer.TurnView(t.getRole(), t.getText(),
+                                t.getIntent(), Boolean.TRUE.equals(t.getDegraded())))
+                        .toList();
+                registry.insightAnalyzer().submitAsync(callId, views, traceId,
+                        task -> TenantContext.wrap(TraceContext.wrap(task)));
+            }
+        } catch (Exception e) {
+            log.warn("Post-call summary or analysis failed for {}: {}", callId, e.getMessage());
+        }
     }
 
     public void appendTurn(String role, String text, boolean bargeIn, String playbackStatus) {
@@ -327,6 +355,11 @@ public class CallSession {
         Turn userTurn = newTurn("user", text, false, null);
         userTurn.setAsrMs(asrMs);
         recordTurn(userTurn);
+
+        if (registry.conversation() != null) {
+            respondThroughKernel(text, asrMs, token);
+            return;
+        }
 
         List<LlmClient.Message> messages = new ArrayList<>(context);
         messages.add(new LlmClient.Message("user", text));
@@ -360,6 +393,41 @@ public class CallSession {
             recordTurn(assistant);
             context.add(new LlmClient.Message("user", text));
             context.add(new LlmClient.Message("assistant", reply.text()));
+            if (context.size() > 20) {
+                context.subList(1, context.size() - 20).clear();
+            }
+        } catch (Exception e) {
+            if (!token.isCancelled()) {
+                publish("AI_ERROR", e.getMessage());
+                speakFallback(token);
+            }
+        }
+    }
+
+    private void respondThroughKernel(String text, int asrMs, Cancellation token) {
+        try {
+            ConversationEngine.TurnResult result = registry.conversation().respond(
+                    VoiceChannelAdapter.toTurnRequest(callId, text, traceId,
+                            properties.getFallbackText(), token, ToolRegistry.QUERY_ORDER_ONLY));
+            long ttsStart = System.currentTimeMillis();
+            speak(result.text() == null ? "" : result.text(), token);
+            int ttsMs = (int) (System.currentTimeMillis() - ttsStart);
+            Turn assistant = newTurn("assistant", result.text(), false, "PLAYED");
+            assistant.setAsrMs(asrMs);
+            assistant.setFirstTokenMs((int) Math.min(Integer.MAX_VALUE, Math.max(0L, result.latencyMs())));
+            assistant.setRetrievalMs((int) Math.min(Integer.MAX_VALUE, Math.max(0L, result.retrievalMs())));
+            assistant.setRagHit(!result.ragChunkIds().isEmpty());
+            assistant.setRagChunkIds(registry.objectMapper().writeValueAsString(result.ragChunkIds()));
+            assistant.setIntent(result.intent());
+            assistant.setSlotsJson(registry.objectMapper().writeValueAsString(result.slots()));
+            assistant.setStage(result.stage());
+            assistant.setDegraded(result.degraded());
+            assistant.setDegradeReason(result.degradeReason());
+            assistant.setTraceId(result.traceId());
+            assistant.setTtsMs(ttsMs);
+            recordTurn(assistant);
+            context.add(new LlmClient.Message("user", text));
+            context.add(new LlmClient.Message("assistant", result.text()));
             if (context.size() > 20) {
                 context.subList(1, context.size() - 20).clear();
             }
@@ -451,6 +519,7 @@ public class CallSession {
         turn.setText(text);
         turn.setBargeIn(bargeIn);
         turn.setPlaybackStatus(playbackStatus);
+        turn.setTraceId(traceId);
         return turn;
     }
 

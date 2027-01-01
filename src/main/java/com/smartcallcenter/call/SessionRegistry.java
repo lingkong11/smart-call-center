@@ -1,7 +1,10 @@
 package com.smartcallcenter.call;
 
 import com.smartcallcenter.ai.AiClientFactory;
+import com.smartcallcenter.ai.core.ConversationEngine;
+import com.smartcallcenter.ai.core.InsightAnalyzer;
 import com.smartcallcenter.ai.tool.ToolRegistry;
+import com.smartcallcenter.metrics.CallMetricsService;
 import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.store.service.CallRecordService;
 import org.slf4j.Logger;
@@ -37,6 +40,9 @@ public class SessionRegistry implements SessionStore {
     private final AiClientFactory ai;
     private final ToolRegistry tools;
     private volatile TransferStrategy transferStrategy;
+    private volatile ConversationEngine conversation;
+    private volatile CallMetricsService metrics;
+    private volatile InsightAnalyzer insightAnalyzer;
     private final AtomicInteger threadIndex = new AtomicInteger();
 
     public SessionRegistry(ObjectMapper objectMapper, CallcenterProperties properties, CallRecordService store) {
@@ -91,6 +97,33 @@ public class SessionRegistry implements SessionStore {
 
     public TransferStrategy transferStrategy() {
         return transferStrategy;
+    }
+
+    @Autowired(required = false)
+    public void setConversationEngine(ConversationEngine conversation) {
+        this.conversation = conversation;
+    }
+
+    public ConversationEngine conversation() {
+        return conversation;
+    }
+
+    @Autowired(required = false)
+    public void setCallMetricsService(CallMetricsService metrics) {
+        this.metrics = metrics;
+    }
+
+    public CallMetricsService metrics() {
+        return metrics;
+    }
+
+    @Autowired(required = false)
+    public void setInsightAnalyzer(InsightAnalyzer insightAnalyzer) {
+        this.insightAnalyzer = insightAnalyzer;
+    }
+
+    public InsightAnalyzer insightAnalyzer() {
+        return insightAnalyzer;
     }
 
     public int activeCount() {

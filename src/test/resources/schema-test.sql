@@ -76,10 +76,23 @@ CREATE TABLE IF NOT EXISTS turns (
     asr_ms INT,
     llm_ms INT,
     tts_ms INT,
+    retrieval_ms INT,
+    first_token_ms INT,
+    tokens_in INT,
+    tokens_out INT,
+    rag_hit BOOLEAN NOT NULL DEFAULT FALSE,
+    rag_chunk_ids TEXT,
+    intent VARCHAR(32),
+    slots_json TEXT,
+    stage VARCHAR(32),
+    degraded BOOLEAN NOT NULL DEFAULT FALSE,
+    degrade_reason VARCHAR(48),
+    trace_id VARCHAR(64),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_turns_tenant_created ON turns (tenant_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_turns_call_seq ON turns (call_id, seq);
+CREATE INDEX IF NOT EXISTS idx_turns_trace ON turns (trace_id);
 
 CREATE TABLE IF NOT EXISTS orders (
     order_no VARCHAR(32) PRIMARY KEY,
@@ -177,3 +190,17 @@ CREATE TABLE IF NOT EXISTS knowledge_chunk (
     UNIQUE (tenant_id, doc_id, chunk_index)
 );
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunk_tenant_doc ON knowledge_chunk (tenant_id, doc_id);
+
+CREATE TABLE IF NOT EXISTS call_insight (
+    call_id VARCHAR(64) PRIMARY KEY,
+    tenant_id BIGINT NOT NULL DEFAULT 1,
+    summary TEXT,
+    intent_tags VARCHAR(256),
+    sentiment_tag VARCHAR(32),
+    lead_grade VARCHAR(16),
+    goal_achieved BOOLEAN NOT NULL DEFAULT FALSE,
+    qa_advice TEXT,
+    trace_id VARCHAR(64),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_call_insight_tenant_created ON call_insight (tenant_id, created_at);

@@ -32,7 +32,7 @@ public class HybridRetriever implements KnowledgeRetriever {
     private final PgVectorSearch pgVectorSearch;
     private final EsBm25Search esBm25Search;
     private final RrfFuser fuser;
-    private final ExecutorService pool = Executors.newFixedThreadPool(4, runnable -> {
+    private final ExecutorService pool = Executors.newFixedThreadPool(8, runnable -> {
         Thread thread = new Thread(runnable, "hybrid-retrieval");
         thread.setDaemon(true);
         return thread;

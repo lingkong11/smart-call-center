@@ -58,5 +58,24 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # Optional: enable with `docker compose --profile bailian up -d --build bailian-bridge`
+  bailian-bridge:
+    profiles: ["bailian"]
+    build:
+      context: .
+      dockerfile: scripts/bailian-bridge.Dockerfile
+    environment:
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      DASHSCOPE_WORKSPACE_ID: ${DASHSCOPE_WORKSPACE_ID:-}
+      DASHSCOPE_WS_URL: ${DASHSCOPE_WS_URL:-}
+      ASR_MODEL: ${ASR_MODEL:-fun-asr-flash-8k-realtime}
+      TTS_MODEL: ${TTS_MODEL:-cosyvoice-v3-flash}
+      TTS_VOICE: ${TTS_VOICE:-longanyang}
+      TTS_TOKEN: ${TTS_TOKEN:-}
+      ASR_MAX_SENTENCE_SILENCE: ${ASR_MAX_SENTENCE_SILENCE:-600}
+    ports:
+      - "8765:8765"
+    restart: unless-stopped
+
 volumes:
   mysql_data:

@@ -2,7 +2,9 @@ package com.smartcallcenter.web;
 
 import com.smartcallcenter.call.CallSession;
 import com.smartcallcenter.call.SessionRegistry;
+import com.smartcallcenter.call.TransferStrategy;
 import com.smartcallcenter.config.CallcenterProperties;
+import com.smartcallcenter.config.ConfigService;
 import com.smartcallcenter.fs.CallEventListener;
 import com.smartcallcenter.fs.EslGateway;
 import com.smartcallcenter.store.entity.CallRecord;
@@ -34,17 +36,22 @@ public class CallController {
     private final CallEventListener listener;
     private final CallRecordService store;
     private final CallcenterProperties properties;
+    private final ConfigService configService;
 
     public CallController(SessionRegistry registry, EslGateway esl, CallEventListener listener,
-                          CallRecordService store, CallcenterProperties properties) {
+                          CallRecordService store, CallcenterProperties properties, ConfigService configService) {
         this.registry = registry;
         this.esl = esl;
         this.listener = listener;
         this.store = store;
         this.properties = properties;
+        this.configService = configService;
     }
 
     public record OutboundRequest(String callee, String greeting, String instructions, String voice) {
+    }
+
+    public record TransferRequest(String agentExtension) {
     }
 
     @PostMapping("/calls/outbound")
@@ -55,6 +62,9 @@ public class CallController {
         }
         if (registry.isFull()) {
             throw new IllegalStateException("Max concurrent calls reached");
+        }
+        if (!esl.isConnected()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ESL is not connected");
         }
         String callId = CallEventListener.newCallId();
         String greeting = request.greeting() == null || request.greeting().isBlank()
@@ -92,12 +102,34 @@ public class CallController {
 
     @PostMapping("/calls/{callId}/hangup")
     public Map<String, Object> hangup(@PathVariable String callId) {
-        esl.hangup(callId);
         CallSession session = registry.get(callId);
-        if (session != null) {
-            session.onHangup("API_HANGUP");
+        if (session == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "call not found: " + callId);
         }
+        esl.hangup(callId);
+        session.onHangup("API_HANGUP");
         return Map.of("callId", callId, "result", "HANGUP_SENT");
+    }
+
+    @PostMapping("/calls/{callId}/transfer")
+    public Map<String, Object> transfer(@PathVariable String callId,
+                                        @RequestBody(required = false) TransferRequest request) {
+        CallSession session = registry.get(callId);
+        if (session == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "call not found: " + callId);
+        }
+        String agent = request == null || request.agentExtension() == null || request.agentExtension().isBlank()
+                ? properties.getCall().getAgentExtension() : request.agentExtension().trim();
+        TransferStrategy.TransferResult result = session.transferToAgent(agent);
+        if (result == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Transfer is not allowed in the current state");
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("callId", callId);
+        response.put("jobUuid", result.jobUuid() == null ? "" : result.jobUuid());
+        response.put("bLegUuid", result.bLegUuid());
+        response.put("state", session.getState().name());
+        return response;
     }
 
     @GetMapping(value = "/calls/{callId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -112,7 +144,7 @@ public class CallController {
 
     @PutMapping("/config")
     public Map<String, Object> saveConfig(@RequestBody Map<String, String> updates) {
-        store.saveConfig(updates);
+        configService.save(updates);
         return Map.of("saved", updates.size());
     }
 
@@ -125,12 +157,13 @@ public class CallController {
         result.put("maxConcurrentCalls", properties.getCall().getMaxConcurrentCalls());
         result.put("audioProtocol", properties.getAudio().getProtocol());
         result.put("mysql", "OK");
-        Map<String, String> config = store.getConfig(false);
+        Map<String, String> config = configService.modelSettings();
         boolean modelConfigured = notBlank(config.get("asr_ws_url"))
                 && notBlank(config.get("llm_api_key"))
                 && notBlank(config.get("tts_ws_url"));
         result.put("modelConfigured", modelConfigured);
-        result.put("stage", "P0-audio-loopback");
+        result.put("aiMode", modelConfigured ? "online" : "offline-fallback");
+        result.put("stage", "MVP-ready");
         return result;
     }
 

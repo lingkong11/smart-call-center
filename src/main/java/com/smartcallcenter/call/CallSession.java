@@ -1,6 +1,14 @@
 package com.smartcallcenter.call;
 
+import com.smartcallcenter.ai.AsrClient;
 import com.smartcallcenter.ai.BargeInVad;
+import com.smartcallcenter.ai.Cancellation;
+import com.smartcallcenter.ai.LlmClient;
+import com.smartcallcenter.ai.OfflineAsrClient;
+import com.smartcallcenter.ai.OfflineLlmClient;
+import com.smartcallcenter.ai.OfflineTtsClient;
+import com.smartcallcenter.ai.ToolRegistry;
+import com.smartcallcenter.ai.TtsClient;
 import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.fs.EslGateway;
 import com.smartcallcenter.store.entity.CallRecord;
@@ -9,15 +17,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * One authoritative state machine per call. Owns the playback queue, VAD and
- * message context in memory; FreeSWITCH remains a dumb media/call-control endpoint.
- */
+/** One authoritative state machine per call. Owns playback, VAD, AI pipeline and message context. */
 public class CallSession {
 
     private static final Logger log = LoggerFactory.getLogger(CallSession.class);
@@ -29,13 +36,19 @@ public class CallSession {
     private final EslGateway esl;
     private final PlaybackQueue playbackQueue;
     private final BargeInVad vad;
+    private final List<LlmClient.Message> context = new ArrayList<>();
     private final AtomicInteger turnSeq = new AtomicInteger();
     private final AtomicBoolean ended = new AtomicBoolean(false);
     private final AtomicBoolean drainStarted = new AtomicBoolean(false);
+    private final AtomicBoolean speechGenerating = new AtomicBoolean(false);
 
     private volatile CallState state = CallState.CREATED;
     private volatile AudioSink sink;
+    private volatile AsrClient.Session asrSession;
+    private volatile String bridgeLegUuid;
+    private volatile Cancellation generation = new Cancellation();
     private volatile long lastActivityMs = System.currentTimeMillis();
+    private volatile long utteranceStartMs = lastActivityMs;
 
     public CallSession(CallRecord record, SessionRegistry registry, EslGateway esl) {
         this.record = record;
@@ -46,6 +59,11 @@ public class CallSession {
         this.playbackQueue = new PlaybackQueue(properties.getAudio().getMaxQueueFrames());
         this.vad = new BargeInVad(properties.getVad().getRmsThreshold(),
                 properties.getVad().getSpeechStartMs(), properties.getVad().getTailSilenceMs());
+        if (record.getTransferCount() == null) {
+            record.setTransferCount(0);
+        }
+        this.context.add(new LlmClient.Message("system",
+                record.getInstructions() == null ? properties.getInstructions() : record.getInstructions()));
     }
 
     public String getCallId() { return callId; }
@@ -55,6 +73,7 @@ public class CallSession {
     public long getLastActivityMs() { return lastActivityMs; }
     public int queuedFrames() { return playbackQueue.size(); }
     public long droppedFrames() { return playbackQueue.droppedFrames(); }
+    public String getBridgeLegUuid() { return bridgeLegUuid; }
 
     public void onChannelCreate(String callerNumber, String calleeNumber) {
         record.setCallerNumber(callerNumber);
@@ -68,11 +87,9 @@ public class CallSession {
 
     public void onChannelAnswer() {
         lastActivityMs = System.currentTimeMillis();
-        state = CallState.GREETING;
-        record.setState(state.name());
+        transition(CallState.GREETING, "CHANNEL_ANSWER");
         record.setAnsweredAt(LocalDateTime.now());
         registry.store().updateCall(record);
-        publish("CHANNEL_ANSWER", null);
         registry.executor().submit(this::attachAudioFork);
     }
 
@@ -92,17 +109,20 @@ public class CallSession {
     public void onAudioConnected(AudioSink sink) {
         this.sink = sink;
         lastActivityMs = System.currentTimeMillis();
-        state = CallState.SPEAKING;
-        record.setState(state.name());
-        registry.store().updateCall(record);
-        // P0 verification: play a short tone and echo caller PCM back so the
-        // bidirectional audio path and barge-in can be validated without models.
-        for (byte[] frame : generateTone(properties.getAudio().getSampleRate(),
-                properties.getAudio().getFrameBytes(), 20)) {
-            playbackQueue.offer(frame);
-        }
+        speechGenerating.set(true);
+        transition(CallState.SPEAKING, "AUDIO_CONNECTED");
+        Cancellation token = generation;
+        registry.executor().submit(() -> {
+            try {
+                speak(record.getGreeting() == null ? properties.getGreeting() : record.getGreeting(), token);
+            } catch (Exception e) {
+                publish("AI_ERROR", e.getMessage());
+                speakFallback(token);
+            } finally {
+                speechGenerating.set(false);
+            }
+        });
         startDrain();
-        publish("AUDIO_CONNECTED", null);
     }
 
     public void onAudioDisconnected() {
@@ -121,22 +141,31 @@ public class CallSession {
             return;
         }
         lastActivityMs = nowMs;
+        AsrClient.Session activeAsr = asrSession;
+        if (activeAsr != null && !generation.isCancelled()) {
+            activeAsr.accept(frame);
+        }
         BargeInVad.Event event = vad.onFrame(frame, nowMs);
         if (event == BargeInVad.Event.SPEECH_START && state == CallState.SPEAKING
                 && properties.getVad().isBargeInEnabled()) {
             interrupt("vad");
-        } else if (event == BargeInVad.Event.SPEECH_END) {
-            state = CallState.LISTENING;
-            record.setState(state.name());
-            registry.store().updateCall(record);
+        } else if (event == BargeInVad.Event.SPEECH_END && !ended.get()) {
+            utteranceStartMs = nowMs;
+            AsrClient.Session current = asrSession;
+            if (current != null) {
+                current.finish();
+            } else {
+                onUtteranceFinal("", generation);
+            }
         }
-        // P0 loopback echo: keeps the media path observable end to end.
-        playbackQueue.offer(frame);
     }
 
-    /** Zero-tail interruption: clear Java queue, killAudio on WS, clear FS playout buffer. */
+    /** Zero-tail interruption: cancel generation, clear queue, killAudio on WS, clear FS playout buffer. */
     public void interrupt(String reason) {
+        generation.cancel();
+        closeAsr();
         playbackQueue.clear();
+        speechGenerating.set(false);
         AudioSink current = sink;
         if (current != null) {
             current.killAudio();
@@ -148,6 +177,9 @@ public class CallSession {
         }
         appendTurn("system", "播报被打断（" + reason + "）", true, "INTERRUPTED");
         publish("BARGE_IN", reason);
+        generation = new Cancellation();
+        openAsr();
+        transition(CallState.LISTENING, "LISTENING");
     }
 
     public void onDtmf(String digit) {
@@ -155,26 +187,107 @@ public class CallSession {
         publish("DTMF", digit);
         if (digit != null && digit.equals(properties.getCall().getDtmfTransferDigit())) {
             appendTurn("system", "DTMF 转人工请求：" + digit, false, null);
-            // P3: originate agent B-leg and uuid_bridge while keeping A-leg alive.
+            onTransferRequested();
         }
+    }
+
+    protected void onTransferRequested() {
+        transferToAgent(properties.getCall().getAgentExtension());
+    }
+
+    /** Transfers the A-leg to an agent B-leg while keeping the A-leg alive for fallback. */
+    public TransferStrategy.TransferResult transferToAgent(String agentExtension) {
+        if (ended.get() || state == CallState.TRANSFERRING || registry.transferStrategy() == null
+                || record.getTransferCount() >= 3) {
+            publish("TRANSFER_LIMIT", null);
+            return null;
+        }
+        generation.cancel();
+        closeAsr();
+        playbackQueue.clear();
+        speechGenerating.set(false);
+        // Keep the A-leg audio_fork alive until the B-leg actually answers:
+        // stopping the fork early removes FreeSWITCH's media bug, which ends the
+        // dialplan silence_stream and hangs up the A-leg when originate fails.
+        transition(CallState.TRANSFERRING, "TRANSFER_STARTED");
+        TransferStrategy.TransferResult result;
+        try {
+            result = registry.transferStrategy().transfer(this, agentExtension);
+        } catch (Exception e) {
+            publish("TRANSFER_FAILED", e.getMessage());
+            appendTurn("system", "坐席暂不可达，已返回 AI 会话", false, "FAILED");
+            generation = new Cancellation();
+            openAsr();
+            transition(CallState.LISTENING, "TRANSFER_BACK");
+            return null;
+        }
+        if (result != null) {
+            this.bridgeLegUuid = result.bLegUuid();
+            appendTurn("system", "转接人工坐席：" + agentExtension, false, "TRANSFERRING");
+        }
+        return result;
+    }
+
+    /** Called when the agent B-leg answers; bridges it to the waiting A-leg. */
+    public void onAgentAnswered(String bLegUuid) {
+        if (bLegUuid == null || !bLegUuid.equals(bridgeLegUuid) || ended.get()) {
+            return;
+        }
+        try {
+            esl.audioForkStop(callId);
+        } catch (Exception e) {
+            log.debug("audio_fork stop skipped before bridge for {}: {}", callId, e.getMessage());
+        }
+        try {
+            esl.bridge(callId, bLegUuid);
+            publish("AGENT_BRIDGED", bLegUuid);
+        } catch (Exception e) {
+            publish("BRIDGE_ERROR", e.getMessage());
+            onAgentHangup(bLegUuid);
+        }
+    }
+
+    /** Called when the agent B-leg hangs up; restores AI media and context on the surviving A-leg. */
+    public void onAgentHangup(String bLegUuid) {
+        if (bLegUuid == null || !bLegUuid.equals(bridgeLegUuid) || ended.get()
+                || state != CallState.TRANSFERRING) {
+            return;
+        }
+        bridgeLegUuid = null;
+        int transfers = record.getTransferCount() == null ? 0 : record.getTransferCount();
+        record.setTransferCount(transfers + 1);
+        appendTurn("system", "坐席已挂断，返回 AI 会话", false, "TRANSFER_BACK");
+        generation = new Cancellation();
+        openAsr();
+        transition(CallState.LISTENING, "TRANSFER_BACK");
+        attachAudioFork();
     }
 
     public void onForkEvent(String eventName, String body) {
         log.info("fork event {} for {}: {}", eventName, callId, body);
         publish("FORK_" + eventName.toUpperCase(), body);
         if ("connect_failed".equals(eventName)) {
-            // P4: play locally synthesized fallback prompt and record it.
             appendTurn("system", "音频通道连接失败", false, "FAILED");
         }
+    }
+
+    public void onSilenceTimeout() {
+        appendTurn("system", properties.getFallbackText(), false, "TIMEOUT");
+        publish("SILENCE_TIMEOUT", null);
+        onHangup("SILENCE_TIMEOUT");
     }
 
     public void onHangup(String reason) {
         if (!ended.compareAndSet(false, true)) {
             return;
         }
+        generation.cancel();
+        closeAsr();
+        bridgeLegUuid = null;
         state = CallState.ENDED;
         vad.reset();
         playbackQueue.clear();
+        speechGenerating.set(false);
         record.setState(state.name());
         record.setStatus("COMPLETED");
         record.setEndedAt(LocalDateTime.now());
@@ -195,6 +308,139 @@ public class CallSession {
     }
 
     public void appendTurn(String role, String text, boolean bargeIn, String playbackStatus) {
+        recordTurn(newTurn(role, text, bargeIn, playbackStatus));
+    }
+
+    private void onUtteranceFinal(String text, Cancellation token) {
+        if (token.isCancelled() || ended.get()) {
+            return;
+        }
+        if (text == null || text.isBlank()) {
+            publish("ASR_EMPTY", null);
+            return;
+        }
+        int asrMs = (int) Math.max(0, System.currentTimeMillis() - utteranceStartMs);
+        transition(CallState.THINKING, "THINKING");
+        Turn userTurn = newTurn("user", text, false, null);
+        userTurn.setAsrMs(asrMs);
+        recordTurn(userTurn);
+
+        List<LlmClient.Message> messages = new ArrayList<>(context);
+        messages.add(new LlmClient.Message("user", text));
+        try {
+            long llmStart = System.currentTimeMillis();
+            LlmClient.Reply reply = llm().complete(messages, ToolRegistry.QUERY_ORDER_ONLY, token);
+            if (reply.toolName() != null && registry.tools() != null) {
+                String toolResult = registry.tools().invoke(reply.toolName(), reply.toolArgs());
+                Turn toolTurn = newTurn("tool", toolResult, false, null);
+                toolTurn.setToolName(reply.toolName());
+                toolTurn.setToolResultJson(toolResult);
+                recordTurn(toolTurn);
+                messages.add(new LlmClient.Message("assistant", ""));
+                messages.add(new LlmClient.Message("tool", toolResult));
+                reply = llm().complete(messages, Map.of(), token);
+            }
+            int llmMs = (int) (System.currentTimeMillis() - llmStart);
+            if (reply.text() != null && reply.text().contains("[TRANSFER]")) {
+                appendTurn("system", reply.text(), false, "TRANSFER");
+                context.add(new LlmClient.Message("assistant", reply.text()));
+                onTransferRequested();
+                return;
+            }
+            long ttsStart = System.currentTimeMillis();
+            speak(reply.text() == null ? "" : reply.text(), token);
+            int ttsMs = (int) (System.currentTimeMillis() - ttsStart);
+            Turn assistant = newTurn("assistant", reply.text(), false, "PLAYED");
+            assistant.setAsrMs(asrMs);
+            assistant.setLlmMs(llmMs);
+            assistant.setTtsMs(ttsMs);
+            recordTurn(assistant);
+            context.add(new LlmClient.Message("user", text));
+            context.add(new LlmClient.Message("assistant", reply.text()));
+            if (context.size() > 20) {
+                context.subList(1, context.size() - 20).clear();
+            }
+        } catch (Exception e) {
+            if (!token.isCancelled()) {
+                publish("AI_ERROR", e.getMessage());
+                speakFallback(token);
+            }
+        }
+    }
+
+    private void speak(String text, Cancellation token) {
+        transition(CallState.SPEAKING, "SPEAKING");
+        speechGenerating.set(true);
+        try {
+            tts().synthesize(text, record.getVoice(), frame -> {
+                if (!token.isCancelled() && !ended.get()) {
+                    playbackQueue.offer(frame);
+                }
+            }, token);
+        } finally {
+            speechGenerating.set(false);
+        }
+    }
+
+    private void speakFallback(Cancellation token) {
+        try {
+            speak(properties.getFallbackText(), token);
+            appendTurn("system", properties.getFallbackText(), false, "FALLBACK");
+        } catch (Exception e) {
+            publish("FALLBACK_ERROR", e.getMessage());
+        }
+    }
+
+    private void enterListening() {
+        if (ended.get() || state == CallState.LISTENING || state == CallState.TRANSFERRING) {
+            return;
+        }
+        generation = new Cancellation();
+        openAsr();
+        transition(CallState.LISTENING, "LISTENING");
+    }
+
+    private void openAsr() {
+        closeAsr();
+        Cancellation token = generation;
+        try {
+            asrSession = asr().open(
+                    partial -> publish("ASR_PARTIAL", partial),
+                    finalText -> onUtteranceFinal(finalText, token),
+                    error -> publish("ASR_ERROR", error.getMessage()));
+        } catch (Exception e) {
+            publish("ASR_ERROR", e.getMessage());
+        }
+    }
+
+    private void closeAsr() {
+        AsrClient.Session current = asrSession;
+        asrSession = null;
+        if (current != null) {
+            current.close();
+        }
+    }
+
+    private AsrClient asr() {
+        return registry.ai() == null ? new OfflineAsrClient() : registry.ai().asr();
+    }
+
+    private LlmClient llm() {
+        return registry.ai() == null ? new OfflineLlmClient() : registry.ai().llm();
+    }
+
+    private TtsClient tts() {
+        return registry.ai() == null ? new OfflineTtsClient() : registry.ai().tts();
+    }
+
+    private void transition(CallState next, String event) {
+        state = next;
+        record.setState(next.name());
+        registry.store().updateCall(record);
+        publish(event, null);
+    }
+
+    private Turn newTurn(String role, String text, boolean bargeIn, String playbackStatus) {
         Turn turn = new Turn();
         turn.setCallId(callId);
         turn.setSeq(turnSeq.incrementAndGet());
@@ -202,8 +448,12 @@ public class CallSession {
         turn.setText(text);
         turn.setBargeIn(bargeIn);
         turn.setPlaybackStatus(playbackStatus);
+        return turn;
+    }
+
+    private void recordTurn(Turn turn) {
         registry.store().appendTurn(turn);
-        publish("TURN", text);
+        publish("TURN", turn.getText());
     }
 
     private void startDrain() {
@@ -214,22 +464,15 @@ public class CallSession {
             while (!ended.get()) {
                 AudioSink current = sink;
                 if (current == null || !current.isOpen()) {
-                    try {
-                        Thread.sleep(20);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        return;
-                    }
+                    sleep20();
                     continue;
                 }
                 byte[] frame = playbackQueue.poll();
                 if (frame == null) {
-                    try {
-                        Thread.sleep(20);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        return;
+                    if (state == CallState.SPEAKING && !speechGenerating.get() && !generation.isCancelled()) {
+                        enterListening();
                     }
+                    sleep20();
                     continue;
                 }
                 try {
@@ -240,6 +483,14 @@ public class CallSession {
                 }
             }
         });
+    }
+
+    private static void sleep20() {
+        try {
+            Thread.sleep(20);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void publish(String type, String text) {

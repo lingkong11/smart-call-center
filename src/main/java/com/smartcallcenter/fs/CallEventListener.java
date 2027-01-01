@@ -35,6 +35,18 @@ public class CallEventListener implements IEslEventListener {
             return;
         }
         String uuid = headers.get("Unique-ID");
+        String bridgeTo = headers.get("bridge_to");
+        if (bridgeTo != null && !bridgeTo.isBlank()) {
+            CallSession aLeg = registry.get(bridgeTo);
+            if (aLeg != null) {
+                if ("CHANNEL_ANSWER".equals(name)) {
+                    aLeg.onAgentAnswered(uuid);
+                } else if ("CHANNEL_HANGUP_COMPLETE".equals(name)) {
+                    aLeg.onAgentHangup(uuid);
+                }
+            }
+            return;
+        }
         String callId = headers.getOrDefault("call_id", uuid);
         if (callId == null || callId.isBlank()) {
             return;
@@ -52,6 +64,13 @@ public class CallEventListener implements IEslEventListener {
                     CallSession session = registry.get(callId);
                     if (session != null) {
                         session.onHangup(headers.getOrDefault("Hangup-Cause", "UNKNOWN"));
+                    } else if (uuid != null) {
+                        for (CallSession candidate : registry.all()) {
+                            if (uuid.equals(candidate.getBridgeLegUuid())) {
+                                candidate.onAgentHangup(uuid);
+                                break;
+                            }
+                        }
                     }
                 }
                 case "DTMF" -> {

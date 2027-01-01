@@ -2,6 +2,7 @@ package com.smartcallcenter.fs;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,6 +58,43 @@ class EslCommandTest {
         String cmd = EslCommand.originate(UUID, "1001", "1000", Map.of("voice", "default"));
         assertTrue(cmd.startsWith("{origination_uuid=" + UUID + ",call_id=" + UUID + ",hangup_after_bridge=false"));
         assertTrue(cmd.endsWith("}user/1001 1000 XML default"));
+    }
+
+    @Test
+    void originateAgentSetsBridgeToAndKeepsALegAlive() {
+        String bLeg = "b-leg-uuid";
+        String cmd = EslCommand.originateAgent("1002", bLeg, UUID, Map.of("voice", "default"));
+        assertTrue(cmd.startsWith("{origination_uuid=" + bLeg + ",bridge_to=" + UUID
+                + ",hangup_after_bridge=false"), cmd);
+        assertTrue(cmd.endsWith("}user/1002 1000 XML default"), cmd);
+    }
+
+    @Test
+    void bridgeConnectsBothLegs() {
+        assertEquals("uuid_bridge " + UUID + " b-leg-uuid", EslCommand.bridge(UUID, "b-leg-uuid"));
+    }
+
+    @Test
+    void nullVariablesAndControlCharsAreEscaped() {
+        assertTrue(EslCommand.originate(UUID, "1001", "1000", null)
+                .contains("hangup_after_bridge=false"));
+        String cmd = EslCommand.audioForkStart(UUID, "ws://app:8080/audio", "call\t\u0001", true, 8000);
+        assertFalse(cmd.contains("\t"));
+        assertTrue(cmd.contains("\\u0001"));
+        assertThrows(IllegalArgumentException.class, () -> EslCommand.bridge(UUID, "bad uuid"));
+    }
+
+    @Test
+    void originatesEscapeCommasAndAllowNullVariableValues() {
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("voice", "a,b");
+        vars.put("empty", null);
+        String outbound = EslCommand.originate(UUID, "1001", "1000", vars);
+        assertTrue(outbound.contains("voice=a\\,b"), outbound);
+        assertTrue(outbound.contains(",empty="), outbound);
+        String agent = EslCommand.originateAgent("1002", "b-leg", UUID, vars);
+        assertTrue(agent.contains("voice=a\\,b"), agent);
+        assertTrue(agent.contains(",empty="), agent);
     }
 
     @Test

@@ -19,7 +19,7 @@
 
 > **范围边界**：MVP 不接入运营商真实线路，呼叫在 FreeSWITCH 本地分机 `1001` / `1002` 之间闭环；呼入与外呼均为真实 SIP 信令与 RTP 媒体，只是不落地到手机号或 PSTN。SIP Trunk、ACD 队列、录音合规等属于后续演进。
 
-> **实现进度**：P0 已完成并实测通过（Maven 工程、Spring Boot 4 应用、ESL 网关、`/audio/{callId}` 双向 PCM、MySQL 建表、三容器 Compose、18 项自动化用例；容器级联调实测 REGISTER 200 / INVITE 200 / 240+ RTP 包 / 440 Hz 测试音检出 / 双向 WS 音频帧）。P1–P4 按路线图继续。
+> **实现进度**：P0–P4 全部落地。Maven 工程、Spring Boot 4 应用、ESL 网关、`/audio/{callId}` 双向 PCM、MySQL 建表、三容器 Compose、AI 三薄接口与在线/离线适配器、RMS VAD 打断、`query_order` 工具调用、转人工与回切、兜底降级、同源操作配置页与 SSE 面板均已实现；全量测试与 JaCoCo 覆盖率通过（93.7% 行覆盖），容器级联调实测 REGISTER 200 / INVITE 200 / 147 RTP 包 / 440 Hz 测试音检出 / 双向 WS 音频帧连续通过。
 
 ---
 
@@ -42,7 +42,7 @@
   - [音频契约](#音频契约)
 - [端到端流程验收](#端到端流程验收)
 - [API 概览](#api-概览)
-- [项目结构（规划）](#项目结构规划)
+- [项目结构](#项目结构)
 - [可用性设计](#可用性设计)
 - [排障 FAQ](#排障-faq)
 - [路线图](#路线图)
@@ -216,8 +216,8 @@ stateDiagram-v2
 | 运行时    | Java 17 + Spring Boot 4.x（Spring Framework 7 / Jakarta EE 11 / Servlet 6.1），单 Maven 模块                          | Spring Boot 4 最低要求 Java 17；模块化 starter、Jackson 3 与内置 `@Retryable` 等能力减少额外依赖                                                                    |
 | 呼叫控制  | `link.thingscloud:freeswitch-esl:2.2.0` 核心客户端（Inbound 模式）+ 自写 Spring Bean 生命周期封装                     | 其 `freeswitch-esl-spring-boot-starter:2.2.0` 面向 Spring Boot 3，Boot 4 下直接用核心客户端规避自动配置兼容风险；备选 `org.freeswitch.esl.client:0.9.2`（已停维护） |
 | 电话平台  | FreeSWITCH 1.10 + `hoyinli26/mod_audio_fork`（需 libwebsockets 编译），本地分机 `1001` / `1002`                        | `freeswitch/Dockerfile` 以 `rajunify123/freeswitch-mod-audio-fork:v1` 为底编译覆盖该模块；若直接使用原镜像需设 `AUDIO_FORK_PROTOCOL=json`；MVP 不配 SIP Trunk       |
-| WebSocket | `spring-boot-starter-websocket`（Spring WebSocket，Servlet 6.1）；模型侧用 OkHttp WebSocket / `WebClient`              | 一个端点 `/audio/{callId}` 承载全部通话的双向 PCM，并协商 `audio.drachtio.org` 子协议；P0 已校准                                                                   |
-| 流式模型  | ASR：百炼 Fun-ASR 实时 WS；LLM：OpenAI 兼容 SSE（qwen-plus / DeepSeek）；TTS：豆包 seed-tts 或 CosyVoice 流式 WS      | 三个薄接口 `AsrClient` / `LlmClient` / `TtsClient` 隔离供应商差异                                                                                                   |
+| WebSocket | `spring-boot-starter-websocket`（Spring WebSocket，Servlet 6.1）；模型侧 `StandardWebSocketClient` + JDK `HttpClient` | 一个端点 `/audio/{callId}` 承载全部通话的双向 PCM，并协商 `audio.drachtio.org` 子协议；同时适配 `binary` / `json` 两种 `mod_audio_fork` 协议                      |
+| 流式模型  | ASR：百炼 Fun-ASR 实时 WS；LLM：OpenAI 兼容 SSE（qwen-plus / DeepSeek）；TTS：豆包 seed-tts 或 CosyVoice 流式 WS      | 三个薄接口 `AsrClient` / `LlmClient` / `TtsClient` 隔离供应商；`AiClientFactory` 按配置选择在线适配器或离线降级实现                                             |
 | VAD       | MVP：RMS 能量 + 静音时长；进阶：`sherpa-onnx-jvm` 2.0.1 + Silero VAD ONNX                                             | 8 kHz 20 ms 帧上十几行代码即可实现起话/尾点检测                                                                                                                     |
 | 持久化    | MySQL 8.0 + `com.baomidou:mybatis-plus-spring-boot4-starter:3.5.19` + `mybatis-plus-jsqlparser` + `mysql-connector-j` | 官方 Boot 4 starter（3.5.13+ 起提供）；`BaseMapper` / 条件构造器 / 分页插件，HikariCP 连接池，`utf8mb4` + InnoDB + 独立 volume                                      |
 | 前端      | 同源静态页（HTML + 原生 JS，无构建步骤），SSE 实时推送                                                                | 免 Node 工具链，随应用一起启动                                                                                                                                      |
@@ -262,16 +262,17 @@ bash scripts/doctor.sh        # 另含 fs_cli / mod_audio_fork / 分机注册检
 
 **Windows + Docker Desktop 注意**：不支持 `--network host`，Compose 使用 bridge 模式；需把 `EXT_SIP_IP` / `EXT_RTP_IP` 设为本机局域网 IP，并发布 `5060/udp`、`8021/tcp` 与 `10000-10064/udp`（RTP 端口段已收窄，避免 Windows 端口代理开销），宿主机软电话注册到该 IP:5060。
 
-**P0 音频链路自检**（尚未接入模型，属预期环回验证）：
+**音频链路自检与一键验收**：
 
-- 无软电话时可用内置 SIP/RTP 环回脚本（纯 Python 标准库，无需安装软电话），直接注册 `1001`、拨打 `1000` 并校验 440 Hz 测试音。Windows Docker Desktop 的 UDP 端口代理会改写源端口，推荐在 FreeSWITCH 容器的网络命名空间内运行以避免 NAT 影响：
+- 无软电话时可用内置 SIP/RTP 环回脚本（纯 Python 标准库，无需安装软电话），直接注册 `1001`、拨打 `1000` 并校验 Java 合成的下行 PCM（440 Hz 提示音，离线模型模式）。Windows Docker Desktop 的 UDP 端口代理会改写源端口，推荐在 FreeSWITCH 容器的网络命名空间内运行以避免 NAT 影响；`MSYS_NO_PATHCONV=1` 与绝对路径避免 Git Bash 路径转换：
   ```bash
-  docker run --rm --network container:smart-call-center-freeswitch-1 \
-    -v "$PWD/scripts:/scripts:ro" python:3.11-alpine \
+  MSYS_NO_PATHCONV=1 docker run --rm --network container:smart-call-center-freeswitch-1 \
+    -v "E:/workspace/smart-call-center/scripts:/scripts:ro" python:3.11-alpine \
     python /scripts/p0_loopback_check.py --host 172.19.0.2 --listen-ip 172.19.0.2
   ```
-  输出 `passed: true` 即表示 REGISTER → INVITE 200 OK → RTP 媒体 → `mod_audio_fork` WebSocket → Java 440 Hz 测试音 → 回声全链路打通；也可在宿主机运行 `python scripts/p0_loopback_check.py --host <本机局域网IP> --listen-ip <本机局域网IP>` 验证真实 SIP 信令与拨通。
-- 有软电话时：`1001` 拨 `1000` 应听到 440 Hz 短测试音；说话时 RMS VAD 触发 `killAudio` + `stop_play` + 清空播放队列，立即停音并回送自身语音；在页面 `http://localhost:8080` 发起外呼 `1001`，可验证 `originate` → `CHANNEL_ANSWER` → `uuid_audio_fork` 与呼入共用同一会话入口。
+  输出 `passed: true` 即表示 REGISTER → INVITE 200 OK → RTP 媒体 → `mod_audio_fork` WebSocket → Java TTS 下行 PCM → 上行 RTP 全链路打通；也可在宿主机运行 `python scripts/p0_loopback_check.py --host <本机局域网IP> --listen-ip <本机局域网IP>` 验证真实 SIP 信令与拨通。
+- 一键验收：`bash scripts/mvp_acceptance.sh` 检查 Compose 状态、`/actuator/health`、`/api/health/doctor`、控制台页面、通话列表与配置接口，并打印环回命令。
+- 有软电话时：`1001` 拨 `1000` 应听到开场白；说话时 RMS VAD 触发 `killAudio` + `stop_play` + 清空播放队列，立即停音并进入 ASR→LLM→TTS 循环；说「查一下订单 20260001」可验证 `query_order`；说「转人工」可验证 B-leg originate 与桥接；在页面 `http://localhost:8080` 发起外呼 `1001`，可验证 `originate` → `CHANNEL_ANSWER` → `uuid_audio_fork` 与呼入共用同一会话入口。
 
 ---
 
@@ -292,6 +293,7 @@ bash scripts/doctor.sh        # 另含 fs_cli / mod_audio_fork / 分机注册检
 | `TTS_WS_URL` / `TTS_TOKEN` / `TTS_VOICE`     | 是            | 豆包 seed-tts / CosyVoice | 流式 TTS 端点、凭证与音色        |
 | `APP_AUDIO_BASE_URL`                         | 否            | `ws://app:8080/audio`     | FreeSWITCH 回连 Java 的 WS 地址  |
 | `MAX_CONCURRENT_CALLS`                       | 否            | `10`                      | 全局并发上限，超限拒呼或放忙线音 |
+| `DASHSCOPE_API_KEY` / `DASHSCOPE_WORKSPACE_ID` | 仅百炼桥接    | —                         | `bailian` profile 下 `bailian-bridge` 的百炼凭证，见 `docs/linphone-mobile-demo-guide.md` |
 
 ### 页面配置项
 
@@ -303,7 +305,7 @@ bash scripts/doctor.sh        # 另含 fs_cli / mod_audio_fork / 分机注册检
 | 话术 | 开场白 `greeting`、系统提示词 `instructions`、兜底话术、静默引导语与超时秒数 |
 | 呼叫 | AI 分机 `1000`、坐席分机 `1002`、外呼主叫、最大并发、DTMF 转人工键           |
 | VAD  | RMS 阈值、起话持续 ms、尾点静音 ms、打断开关                                 |
-| 操作 | 保存 / 恢复默认 / 测试模型连通性 / 查看健康检查状态                          |
+| 操作 | 保存 / 恢复默认 / 查看健康检查状态                                          |
 
 ### 音频契约
 
@@ -333,24 +335,25 @@ bash scripts/doctor.sh        # 另含 fs_cli / mod_audio_fork / 分机注册检
 | 方法          | 路径                           | 说明                                                      |
 | ------------- | ------------------------------ | --------------------------------------------------------- |
 | `GET` / `PUT` | `/api/config`                  | 读取 / 保存配置页项（密钥脱敏回显）                       |
-| `POST`        | `/api/config/test`             | 测试当前 ASR / LLM / TTS 连通性                           |
 | `GET`         | `/api/calls`                   | 通话列表（支持状态筛选与分页）                            |
 | `GET`         | `/api/calls/{callId}`          | 单通详情与状态                                            |
 | `GET`         | `/api/calls/{callId}/turns`    | 逐轮文本、打断标记与延迟拆分                              |
 | `POST`        | `/api/calls/outbound`          | 发起外呼（`callee`、`greeting`、`instructions`、`voice`） |
-| `POST`        | `/api/calls/{callId}/transfer` | 转人工到指定分机（默认 `1002`）                           |
+| `POST`        | `/api/calls/{callId}/transfer` | 转人工到指定分机（默认 `1002`）；未知通话 `404`，坐席不可达或状态不允许时 `409` 并即时回切 AI 会话 |
 | `POST`        | `/api/calls/{callId}/hangup`   | 挂断指定通话                                              |
 | `GET`         | `/api/calls/{callId}/stream`   | SSE 实时推送状态与逐轮字幕                                |
 | `GET`         | `/api/health/doctor`           | ESL / FreeSWITCH 模块 / MySQL / 模型连通性自检            |
 
 ---
 
-## 项目结构（规划）
+## 项目结构
 
 ```text
 smart-call-center/
 ├── docker-compose.yml              # mysql + freeswitch + app
 ├── .env.example                    # 密钥与网络参数模板
+├── AGENTS.md                       # 项目画像、命令表与流程门禁
+├── openspec/changes/mvp-landing/   # proposal / design / tasks / cards / evidence
 ├── freeswitch/
 │   ├── Dockerfile                  # 编译 mod_audio_fork（libwebsockets）
 │   └── conf/
@@ -358,16 +361,20 @@ smart-call-center/
 │       └── sip_profiles/internal.xml
 ├── src/main/
 │   ├── java/.../
-│   │   ├── config/                 # ESL / WS / 线程池 / MyBatis-Plus / AppConfigService
-│   │   ├── fs/                     # EslGateway、AudioForkEndpoint
-│   │   ├── call/                   # CallSession、SessionRegistry、CallEventListener
-│   │   ├── ai/                     # AsrClient、LlmClient、TtsClient、BargeInVad、ToolRegistry
+│   │   ├── config/                 # CallcenterProperties、ConfigService 热加载
+│   │   ├── fs/                     # EslGateway、EslCommand、AudioForkEndpoint、CallEventListener
+│   │   ├── call/                   # CallSession、SessionRegistry、TransferStrategy、BridgeTransferStrategy
+│   │   ├── ai/                     # Asr/Llm/Tts 薄接口、在线适配器、离线降级、AiClientFactory、BargeInVad、ToolRegistry
 │   │   ├── store/                  # entity / mapper / service（MyBatis-Plus）
-│   │   └── web/                    # CallController、HealthIndicator
+│   │   └── web/                    # CallController（REST + SSE）、EslHealthIndicator
 │   └── resources/
 │       ├── schema.sql / data.sql   # 幂等建表与订单初始化数据
 │       └── static/index.html       # 操作与配置页面
-├── scripts/doctor.sh               # fs_cli + 端口 + 模型连通性自检
+├── scripts/
+│   ├── doctor.sh                   # fs_cli + 端口 + 模型连通性自检
+│   ├── p0_loopback_check.py        # 纯标准库 SIP/RTP 环回自检
+│   └── mvp_acceptance.sh           # MVP 一键验收
+├── pom.xml                         # JaCoCo 覆盖率门禁
 └── README.md
 ```
 
@@ -382,6 +389,8 @@ smart-call-center/
 | 单通异常扩散          | 每通独立任务 + `try/finally` 释放 WS 与 ESL 资源；全局并发上限（默认 10 路）；音频缓冲设字节上限                                                                                       |
 | 能振铃没声音          | `sip_profiles/internal.xml` 配好 `ext-sip-ip` / `ext-rtp-ip` 与 NAT，放通 RTP 10000–10064/UDP；`doctor.sh` 自检 `fs_cli -x "status"`、`module_exists mod_audio_fork`、端口与模型连通性 |
 | MySQL 重启丢连接      | HikariCP 连接池 + 启动等待 `mysql` 健康检查；数据挂 volume；日志 MDC 带 `callId`；`/actuator/health` 自定义 Indicator 检查 ESL 与模型配置                                              |
+| 模型异常或坐席不可达  | ASR / LLM / TTS 任一异常由 `CallSession` 捕获并播放 `fallback_text` 且留档 `FALLBACK`；B-leg `originate` 失败即时回切 AI 会话并重新挂接 `audio_fork`，不把 A-leg 挂到静默超时    |
+| ESL 事件订阅竞态      | ESL 重连后以 `setEventSubscriptions` 订阅并带退避重试，避免 `api("event")` 在 FreeSWITCH 中返回 `-ERR event Command not found!` 导致 `CHANNEL_ANSWER` 漏事件                        |
 
 ---
 
@@ -397,7 +406,7 @@ smart-call-center/
 
 ### 转人工挂断后没有回到 AI 对话？
 
-检查 A-leg 是否保留了 `hangup_after_bridge=false`；若使用了 `uuid_transfer`，A-leg 会随坐席挂断一起释放，无法回切，必须改用 `originate` + `uuid_bridge`。
+检查 A-leg 是否保留了 `hangup_after_bridge=false`；若使用了 `uuid_transfer`，A-leg 会随坐席挂断一起释放，无法回切，必须改用 `originate` + `uuid_bridge`。若坐席分机 `1002` 未注册，`originate` 会失败，此时 Java 会即时回切 AI 会话并在 `turns` 留档「坐席暂不可达，已返回 AI 会话」；先用 `docker compose exec freeswitch fs_cli -x "show registrations"` 确认坐席已注册。
 
 ### 模型密钥填在哪里？
 
@@ -415,17 +424,17 @@ smart-call-center/
 
 ## 路线图
 
-| 阶段 | 内容                                                                               | 状态                         |
-| ---- | ---------------------------------------------------------------------------------- | ---------------------------- |
-| P0   | FreeSWITCH + `mod_audio_fork` 双向音频、MySQL 容器、`EslGateway`、`/audio` WS 跑通 | 已落地（18 项本地测试通过；容器级联调待 Docker 环境执行） |
-| P1   | `CallSession` 状态机、MyBatis-Plus 留档、SSE 面板                                  | 待实现                       |
-| P2   | ASR / LLM / TTS 三薄接口、RMS VAD 打断、`query_order` 工具调用                     | 待实现                       |
-| P3   | `originate` + `uuid_bridge` 转人工与挂断回切实测                                   | 待实现                       |
-| P4   | 配置页、兜底降级、doctor 自检、Compose 一键启动与完整验收                          | 待实现                       |
+| 阶段 | 内容                                                                               | 状态                                                              |
+| ---- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| P0   | FreeSWITCH + `mod_audio_fork` 双向音频、MySQL 容器、`EslGateway`、`/audio` WS 跑通 | 已落地（容器级联调 REGISTER 200 / INVITE 200 / RTP / 440 Hz 检出） |
+| P1   | `CallSession` 状态机、MyBatis-Plus 留档、静默超时清理、SSE 面板                    | 已落地（配置热加载 + 密钥脱敏 + 分卡单测）                         |
+| P2   | ASR / LLM / TTS 三薄接口、在线适配器与离线降级、RMS VAD 打断、`query_order`        | 已落地（工具调用直查 MySQL `orders`，离线模式零凭证可运行）         |
+| P3   | `originate` + `uuid_bridge` 转人工与挂断回切、坐席不可达即时回切                   | 已落地（DTMF/语音转人工、B-leg 应答/挂断路由）                     |
+| P4   | 配置页、兜底降级、doctor 自检、JaCoCo 覆盖率、Compose 一键启动与验收脚本           | 已落地（`mvn verify` 全绿，行覆盖 93.7%，`stage=MVP-ready`）       |
+
+**实测证据**：详见 [`openspec/changes/mvp-landing/evidence.md`](openspec/changes/mvp-landing/evidence.md)（连续两次环回 `passed: true`、doctor、配置热更新、覆盖率与逐卡 commit 记录）。
 
 **MVP 非目标**：运营商 SIP Trunk / 真实手机号落地、ACD 队列与坐席工作台、通话录音合规、多实例高可用；架构通过 `SessionStore`、`TransferStrategy`、AI 客户端薄接口保留演进缝。
-
-规模预估：约 2500–3200 行 Java + 150 行 FreeSWITCH 配置 + 350 行前端 + 80 行 SQL。
 
 ---
 

@@ -83,6 +83,17 @@ callcenter:
     mode: ${TENANT_MODE:private}
     default-tenant-id: ${DEFAULT_TENANT_ID:1}
     allow-anonymous-default: ${ALLOW_ANONYMOUS_DEFAULT:true}
+  knowledge:
+    embedding:
+      endpoint: ${EMBEDDING_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings}
+      api-key: ${DASHSCOPE_API_KEY:}
+      model: ${EMBEDDING_MODEL:qwen3.7-text-embedding-flash}
+      dimension: 1024
+      timeout-ms: 150
+    es:
+      url: ${ES_URL:http://elasticsearch:9200}
+      index: ${ES_INDEX:knowledge_chunk_v1}
+      timeout-ms: 120
 
 logging:
   level:

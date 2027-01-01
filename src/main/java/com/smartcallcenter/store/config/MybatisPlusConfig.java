@@ -8,6 +8,7 @@ import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerIntercept
 import com.smartcallcenter.security.TenantContext;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.LongValue;
+import org.apache.ibatis.annotations.Mapper;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,7 +18,9 @@ import java.util.Set;
 
 /** Forces tenant_id on every business SQL and pins pagination to the PostgreSQL dialect. */
 @Configuration
-@MapperScan({"com.smartcallcenter.store.mapper", "com.smartcallcenter.integration", "com.smartcallcenter.metrics"})
+@MapperScan(basePackages = {"com.smartcallcenter.store.mapper", "com.smartcallcenter.integration",
+        "com.smartcallcenter.metrics", "com.smartcallcenter.knowledge"},
+        annotationClass = Mapper.class)
 public class MybatisPlusConfig {
 
     private static final Set<String> IGNORED_TABLES = Set.of(

@@ -65,7 +65,7 @@ public class EsIndexClient {
         String endpoint = cfg.getUrl() + "/" + cfg.getIndex() + "/_doc/" + docId + "?refresh=true";
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("tenant_id", tenantId);
-        body.put("chunk_id", docId);
+        body.put("chunk_id", String.valueOf(chunk.getId()));
         body.put("doc_id", doc.getId());
         body.put("doc_key", doc.getDocKey());
         body.put("chunk_index", chunk.getChunkIndex());
@@ -89,15 +89,19 @@ public class EsIndexClient {
     public String query(String queryText, int size, long tenantId) throws Exception {
         KnowledgeProperties.Es cfg = properties.getEs();
         String endpoint = cfg.getUrl() + "/" + cfg.getIndex() + "/_search";
-        Map<String, Object> body = Map.of(
+        String json = objectMapper.writeValueAsString(searchBody(queryText, size, tenantId));
+        return invoker.invoke("elasticsearch", "search", endpoint, json,
+                () -> send("POST", endpoint, json, cfg.getTimeoutMs()));
+    }
+
+    /** Pure query body builder; tenant_id filter is mandatory and never caller-supplied. */
+    public static Map<String, Object> searchBody(String queryText, int size, long tenantId) {
+        return Map.of(
                 "size", size,
                 "query", Map.of("bool", Map.of(
                         "filter", java.util.List.of(Map.of("term", Map.of("tenant_id", tenantId))),
                         "must", java.util.List.of(Map.of("match", Map.of("content",
                                 Map.of("query", queryText, "analyzer", "ik_smart")))))));
-        String json = objectMapper.writeValueAsString(body);
-        return invoker.invoke("elasticsearch", "search", endpoint, json,
-                () -> send("POST", endpoint, json, cfg.getTimeoutMs()));
     }
 
     public String currentTraceId() {

@@ -17,7 +17,7 @@ import java.util.Set;
 
 /** Forces tenant_id on every business SQL and pins pagination to the PostgreSQL dialect. */
 @Configuration
-@MapperScan("com.smartcallcenter.store.mapper")
+@MapperScan({"com.smartcallcenter.store.mapper", "com.smartcallcenter.integration", "com.smartcallcenter.metrics"})
 public class MybatisPlusConfig {
 
     private static final Set<String> IGNORED_TABLES = Set.of(

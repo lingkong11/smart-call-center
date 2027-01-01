@@ -156,7 +156,7 @@ public class CallController {
         result.put("activeSessions", registry.activeCount());
         result.put("maxConcurrentCalls", properties.getCall().getMaxConcurrentCalls());
         result.put("audioProtocol", properties.getAudio().getProtocol());
-        result.put("mysql", "OK");
+        result.put("postgres", "OK");
         Map<String, String> config = configService.modelSettings();
         boolean modelConfigured = notBlank(config.get("asr_ws_url"))
                 && notBlank(config.get("llm_api_key"))

@@ -1,4 +1,6 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.ai.tool;
+
+import com.smartcallcenter.ai.core.LlmClient;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.smartcallcenter.store.entity.Order;

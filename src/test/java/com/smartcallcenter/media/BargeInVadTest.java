@@ -1,4 +1,4 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.media;
 
 import org.junit.jupiter.api.Test;
 

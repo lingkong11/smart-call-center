@@ -1,4 +1,7 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.ai.core;
+
+import com.smartcallcenter.ai.tool.ToolRegistry;
+import com.smartcallcenter.common.Cancellation;
 
 import java.util.List;
 import java.util.Map;

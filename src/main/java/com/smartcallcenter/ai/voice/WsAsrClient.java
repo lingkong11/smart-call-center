@@ -1,4 +1,4 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.ai.voice;
 
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;

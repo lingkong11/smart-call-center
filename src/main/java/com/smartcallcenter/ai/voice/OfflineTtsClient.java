@@ -1,4 +1,6 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.ai.voice;
+
+import com.smartcallcenter.common.Cancellation;
 
 import java.io.IOException;
 import java.io.InputStream;

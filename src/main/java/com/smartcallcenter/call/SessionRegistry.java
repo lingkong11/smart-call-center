@@ -1,7 +1,7 @@
 package com.smartcallcenter.call;
 
 import com.smartcallcenter.ai.AiClientFactory;
-import com.smartcallcenter.ai.ToolRegistry;
+import com.smartcallcenter.ai.tool.ToolRegistry;
 import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.store.service.CallRecordService;
 import org.slf4j.Logger;
@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** Authoritative in-memory registry of active CallSession objects, indexed by callId. */
 @Component
-public class SessionRegistry {
+public class SessionRegistry implements SessionStore {
 
     private static final Logger log = LoggerFactory.getLogger(SessionRegistry.class);
 

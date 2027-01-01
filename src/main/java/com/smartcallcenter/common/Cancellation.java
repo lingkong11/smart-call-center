@@ -1,4 +1,4 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.common;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 

@@ -1,4 +1,4 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.ai.voice;
 
 import java.util.function.Consumer;
 

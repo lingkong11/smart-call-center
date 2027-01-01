@@ -1,4 +1,6 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.ai.core;
+
+import com.smartcallcenter.common.Cancellation;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;

@@ -1,6 +1,6 @@
-package com.smartcallcenter.fs;
+package com.smartcallcenter.media;
 
-import com.smartcallcenter.call.AudioSink;
+import com.smartcallcenter.media.AudioSink;
 import com.smartcallcenter.call.CallSession;
 import com.smartcallcenter.call.SessionRegistry;
 import jakarta.websocket.OnClose;

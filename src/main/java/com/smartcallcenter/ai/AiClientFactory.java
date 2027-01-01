@@ -1,5 +1,15 @@
 package com.smartcallcenter.ai;
 
+import com.smartcallcenter.ai.core.LlmClient;
+import com.smartcallcenter.ai.core.OfflineLlmClient;
+import com.smartcallcenter.ai.core.OpenAiLlmClient;
+import com.smartcallcenter.ai.voice.AsrClient;
+import com.smartcallcenter.ai.voice.OfflineAsrClient;
+import com.smartcallcenter.ai.voice.OfflineTtsClient;
+import com.smartcallcenter.ai.voice.TtsClient;
+import com.smartcallcenter.ai.voice.WsAsrClient;
+import com.smartcallcenter.ai.voice.WsTtsClient;
+
 import com.smartcallcenter.config.ConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;

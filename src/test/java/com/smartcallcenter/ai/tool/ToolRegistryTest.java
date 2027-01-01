@@ -1,4 +1,4 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.ai.tool;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

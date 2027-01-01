@@ -1,4 +1,4 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.media;
 
 /**
  * RMS energy VAD over 8 kHz s16le mono 20 ms frames.

@@ -7,6 +7,9 @@ import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.config.ConfigService;
 import com.smartcallcenter.fs.CallEventListener;
 import com.smartcallcenter.fs.EslGateway;
+import com.smartcallcenter.metrics.UsageRecorder;
+import com.smartcallcenter.policy.CallPolicy;
+import com.smartcallcenter.trunk.TrunkProvider;
 import com.smartcallcenter.store.entity.CallRecord;
 import com.smartcallcenter.store.entity.Turn;
 import com.smartcallcenter.store.service.CallRecordService;
@@ -37,15 +40,22 @@ public class CallController {
     private final CallRecordService store;
     private final CallcenterProperties properties;
     private final ConfigService configService;
+    private final TrunkProvider trunk;
+    private final CallPolicy policy;
+    private final UsageRecorder recorder;
 
     public CallController(SessionRegistry registry, EslGateway esl, CallEventListener listener,
-                          CallRecordService store, CallcenterProperties properties, ConfigService configService) {
+                          CallRecordService store, CallcenterProperties properties, ConfigService configService,
+                          TrunkProvider trunk, CallPolicy policy, UsageRecorder recorder) {
         this.registry = registry;
         this.esl = esl;
         this.listener = listener;
         this.store = store;
         this.properties = properties;
         this.configService = configService;
+        this.trunk = trunk;
+        this.policy = policy;
+        this.recorder = recorder;
     }
 
     public record OutboundRequest(String callee, String greeting, String instructions, String voice) {
@@ -66,6 +76,11 @@ public class CallController {
         if (!esl.isConnected()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ESL is not connected");
         }
+        CallPolicy.Decision decision = policy.evaluate(callee);
+        if (!decision.allowed()) {
+            recorder.record(null, "POLICY_DENY", 1, "event", null);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, decision.reason());
+        }
         String callId = CallEventListener.newCallId();
         String greeting = request.greeting() == null || request.greeting().isBlank()
                 ? properties.getGreeting() : request.greeting();
@@ -74,8 +89,9 @@ public class CallController {
         String voice = request.voice() == null || request.voice().isBlank() ? "default" : request.voice();
 
         listener.registerOutbound(callId, callee, greeting, instructions);
-        String jobUuid = esl.originate(callId, callee, properties.getCall().getAiExtension(),
-                Map.of("voice", voice));
+        String originateArgs = trunk.buildOriginate(callId, callee,
+                properties.getCall().getAiExtension(), Map.of("voice", voice));
+        String jobUuid = esl.bgapi("originate", originateArgs);
         return Map.of("callId", callId, "jobUuid", jobUuid, "state", "CREATED");
     }
 

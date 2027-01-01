@@ -1,4 +1,4 @@
-package com.smartcallcenter.call;
+package com.smartcallcenter.media;
 
 import java.util.ArrayDeque;
 

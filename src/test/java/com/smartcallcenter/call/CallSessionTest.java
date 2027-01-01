@@ -1,13 +1,15 @@
 package com.smartcallcenter.call;
 
+import com.smartcallcenter.media.AudioSink;
+
 import com.smartcallcenter.ai.AiClientFactory;
-import com.smartcallcenter.ai.AsrClient;
-import com.smartcallcenter.ai.LlmClient;
-import com.smartcallcenter.ai.OfflineAsrClient;
-import com.smartcallcenter.ai.OfflineLlmClient;
-import com.smartcallcenter.ai.OfflineTtsClient;
-import com.smartcallcenter.ai.ToolRegistry;
-import com.smartcallcenter.ai.TtsClient;
+import com.smartcallcenter.ai.voice.AsrClient;
+import com.smartcallcenter.ai.core.LlmClient;
+import com.smartcallcenter.ai.voice.OfflineAsrClient;
+import com.smartcallcenter.ai.core.OfflineLlmClient;
+import com.smartcallcenter.ai.voice.OfflineTtsClient;
+import com.smartcallcenter.ai.tool.ToolRegistry;
+import com.smartcallcenter.ai.voice.TtsClient;
 import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.config.ConfigService;
 import com.smartcallcenter.fs.EslGateway;
@@ -219,8 +221,8 @@ class CallSessionTest {
             }
             cancelled.set(true);
         };
-        SessionRegistry aiRegistry = registryWithAi(stubFactory(new com.smartcallcenter.ai.OfflineAsrClient(),
-                new com.smartcallcenter.ai.OfflineLlmClient(), tts), null);
+        SessionRegistry aiRegistry = registryWithAi(stubFactory(new com.smartcallcenter.ai.voice.OfflineAsrClient(),
+                new com.smartcallcenter.ai.core.OfflineLlmClient(), tts), null);
         CallSession session = newSession(aiRegistry);
         RecordingSink sink = new RecordingSink();
         session.onAudioConnected(sink);

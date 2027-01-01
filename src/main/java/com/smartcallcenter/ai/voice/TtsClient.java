@@ -1,4 +1,6 @@
-package com.smartcallcenter.ai;
+package com.smartcallcenter.ai.voice;
+
+import com.smartcallcenter.common.Cancellation;
 
 import java.util.function.Consumer;
 

@@ -1,14 +1,17 @@
 package com.smartcallcenter.call;
 
-import com.smartcallcenter.ai.AsrClient;
-import com.smartcallcenter.ai.BargeInVad;
-import com.smartcallcenter.ai.Cancellation;
-import com.smartcallcenter.ai.LlmClient;
-import com.smartcallcenter.ai.OfflineAsrClient;
-import com.smartcallcenter.ai.OfflineLlmClient;
-import com.smartcallcenter.ai.OfflineTtsClient;
-import com.smartcallcenter.ai.ToolRegistry;
-import com.smartcallcenter.ai.TtsClient;
+import com.smartcallcenter.media.AudioSink;
+import com.smartcallcenter.media.PlaybackQueue;
+
+import com.smartcallcenter.ai.voice.AsrClient;
+import com.smartcallcenter.media.BargeInVad;
+import com.smartcallcenter.common.Cancellation;
+import com.smartcallcenter.ai.core.LlmClient;
+import com.smartcallcenter.ai.voice.OfflineAsrClient;
+import com.smartcallcenter.ai.core.OfflineLlmClient;
+import com.smartcallcenter.ai.voice.OfflineTtsClient;
+import com.smartcallcenter.ai.tool.ToolRegistry;
+import com.smartcallcenter.ai.voice.TtsClient;
 import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.fs.EslGateway;
 import com.smartcallcenter.store.entity.CallRecord;

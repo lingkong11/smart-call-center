@@ -1,17 +1,53 @@
+name: smart-call-center
+
 services:
-  mysql:
-    image: mysql:8.0
+  postgres:
+    image: pgvector/pgvector:pg17
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-call_center}
+      POSTGRES_USER: ${PG_USER:-callcenter}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-callcenter}
+      POSTGRES_DB: ${PG_DATABASE:-call_center}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - work_mem=16MB
     volumes:
-      - mysql_data:/var/lib/mysql
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 24
       start_period: 10s
+    mem_limit: ${PG_MEM_LIMIT:-2g}
+    restart: unless-stopped
+
+  elasticsearch:
+    build:
+      context: .
+      dockerfile: elasticsearch-ik.dockerfile
+      args:
+        STACK_VERSION: ${STACK_VERSION:-8.19.27}
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.security.http.ssl.enabled: "false"
+      ES_JAVA_OPTS: ${ES_JAVA_OPTS:--Xms1g -Xmx1g}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    mem_limit: ${ES_MEM_LIMIT:-2g}
     restart: unless-stopped
 
   freeswitch:
@@ -26,17 +62,28 @@ services:
       - "5060:5060/tcp"
       - "8021:8021/tcp"
       - "10000-10064:10000-10064/udp"
+    mem_limit: ${FS_MEM_LIMIT:-1g}
     restart: unless-stopped
 
   app:
     build:
       context: .
+      args:
+        JVM_XMX: ${JVM_XMX:-2g}
     environment:
-      MYSQL_HOST: mysql
-      MYSQL_PORT: 3306
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-call_center}
-      MYSQL_USER: root
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      PG_HOST: postgres
+      PG_PORT: 5432
+      PG_DATABASE: ${PG_DATABASE:-call_center}
+      PG_USER: ${PG_USER:-callcenter}
+      PG_PASSWORD: ${PG_PASSWORD:-callcenter}
+      ES_URL: ${ES_URL:-http://elasticsearch:9200}
+      ES_INDEX: ${ES_INDEX:-knowledge_chunk_v1}
+      EMBEDDING_ENDPOINT: ${EMBEDDING_ENDPOINT:-https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3.7-text-embedding-flash}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      TENANT_MODE: ${TENANT_MODE:-private}
+      DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID:-1}
+      ALLOW_ANONYMOUS_DEFAULT: ${ALLOW_ANONYMOUS_DEFAULT:-true}
       ESL_HOST: freeswitch
       ESL_PORT: 8021
       ESL_PASSWORD: ${ESL_PASSWORD:-ClueCon}
@@ -52,10 +99,13 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      mysql:
+      postgres:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
       freeswitch:
         condition: service_started
+    mem_limit: ${APP_MEM_LIMIT:-3g}
     restart: unless-stopped
 
   # Optional: enable with `docker compose --profile bailian up -d --build bailian-bridge`
@@ -78,4 +128,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  mysql_data:
+  postgres_data:
+  es_data:

@@ -59,4 +59,19 @@ class ThirdPartyInvokerTest {
                 .findFirst().orElseThrow();
         assertFalse(row.getErrorMessageMasked().contains("sk-leak"));
     }
+
+    @Test
+    void recordPersistsExplicitStatusAndClampsNegativeLatency() {
+        invoker.record("embedding", "embeddings", "https://api.example.com/v1/embeddings?api_key=sk-hidden",
+                "{}", "DEGRADED", "TIMEOUT", "Bearer sk-leak 13812345678", -5);
+        sink.flush();
+
+        ThirdPartyCallLog row = mapper.selectList(null).stream()
+                .filter(item -> "DEGRADED".equals(item.getStatus())).findFirst().orElseThrow();
+        assertEquals("TIMEOUT", row.getErrorCode());
+        assertEquals(0, row.getLatencyMs());
+        assertFalse(row.getEndpointMasked().contains("sk-hidden"));
+        assertFalse(row.getErrorMessageMasked().contains("sk-leak"));
+        assertTrue(row.getErrorMessageMasked().contains("138****5678"));
+    }
 }

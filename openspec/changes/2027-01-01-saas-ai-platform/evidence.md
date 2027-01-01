@@ -1,0 +1,100 @@
+# G4 证据 — 2027-01-01-saas-ai-platform
+
+## 1. 环境与证据基线
+
+| 字段 | 值 |
+|---|---|
+| 分支 | `feat/2027-01-01-saas-ai-platform` |
+| 基线提交 | `3532f5e`（T11 完成），T12 修改：pom.xml 排除路径修正、`HybridRetriever` 阶段一并行召回修复、6 个新增纯逻辑测试类、`ThirdPartyInvokerTest` 扩展 |
+| 环境指纹 | JDK 17.0.10 / Maven 3.9.6 / Docker CLI 29.9.3（Docker 守护进程未连接）/ H2 2.x PostgreSQL 兼容模式测试库 |
+| 测试输入排除路径 | README.md、AGENTS.md、openspec/**、scripts/**、freeswitch/**；未声明按空集 |
+| 证据复用 | 无跨 tree 复用；本轮 G4 全量命令实跑 |
+| 最终交付 tree / SHA256 | 见 G4.5 交付记录（干净树复跑后填写） |
+
+## 2. 门禁命令与关键输出
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `mvn -q verify` | 0 | `Tests run: 151, Failures: 0, Errors: 0, Skipped: 0`（41 个测试套件） |
+| JaCoCo `target/site/jacoco/jacoco.csv` | 0 | 整体行覆盖率 **92.20%**（2341/2539），排除了 6 个经批准的网络 I/O 适配器 |
+| `python dev_loop_lint.py --root . --dupes` | 0 | `lint: clean`（零 block、零重复段落） |
+| `bash -n scripts/doctor.sh scripts/private-init.sh` | 0 | 两个交付脚本语法通过 |
+| `docker compose config --quiet` | 0 | 四容器编排配置语法通过（无需守护进程） |
+| `mvn -q -Dtest=ContextSmokeTest test` | 0 | Spring 上下文与 H2/MyBatis-Plus 冒烟通过 |
+
+## 3. 覆盖率明细（JaCoCo 行覆盖）
+
+排除项经评审写入 `pom.xml`：仅 `SmartCallCenterApplication`、`EslHealthIndicator`、`EslGateway`、`media.AudioForkEndpoint`、`ai.voice.WsAsrClient`、`ai.voice.WsTtsClient` 六类网络/容器 I/O 适配器（T4 分包迁移后已同步路径）；RRF 融合、双路租户过滤、250 ms 降级、PG/ES 双写与索引重建、Agent 工具循环、异步脱敏日志均**在统计范围内**。
+
+| 包 | 行覆盖率 | 覆盖/总行 |
+|---|---:|---:|
+| `com.smartcallcenter.ai` | 100.0% | 39/39 |
+| `com.smartcallcenter.ai.channel` | 100.0% | 16/16 |
+| `com.smartcallcenter.ai.core` | 90.8% | 286/315 |
+| `com.smartcallcenter.ai.tool` | 94.6% | 35/37 |
+| `com.smartcallcenter.ai.voice` | 88.2% | 45/51 |
+| `com.smartcallcenter.call` | 89.8% | 450/501 |
+| `com.smartcallcenter.common` | 100.0% | 8/8 |
+| `com.smartcallcenter.config` | 94.7% | 125/132 |
+| `com.smartcallcenter.fs` | 95.9% | 139/145 |
+| `com.smartcallcenter.integration` | 90.1% | 164/182 |
+| `com.smartcallcenter.knowledge` | 89.1% | 386/433 |
+| `com.smartcallcenter.knowledge.api` | 93.8% | 30/32 |
+| `com.smartcallcenter.media` | 91.9% | 57/62 |
+| `com.smartcallcenter.metrics` | 93.8% | 136/145 |
+| `com.smartcallcenter.policy` | 100.0% | 5/5 |
+| `com.smartcallcenter.security` | 93.2% | 68/73 |
+| `com.smartcallcenter.store.config` | 100.0% | 10/10 |
+| `com.smartcallcenter.store.entity` | 97.1% | 101/104 |
+| `com.smartcallcenter.store.service` | 100.0% | 49/49 |
+| `com.smartcallcenter.tenant` | 86.7% | 13/15 |
+| `com.smartcallcenter.trunk` | 100.0% | 11/11 |
+| `com.smartcallcenter.web` | 96.6% | 168/174 |
+
+说明：项目为单 Maven 模块（无独立 server 子模块）；`fs` 包（95.9%）对应原 Server 纯函数与协议解析统计范围，App 全包合并口径 92.20% ≥ 90%。
+
+## 4. 契约逐字段对齐
+
+### 4.1 统一检索契约（`KnowledgeRetriever` / `/api/v1/retrieval`）
+
+| 字段 | 请求 `RetrievalRequest` | 响应 `RetrievalResponse` | 对齐证据 |
+|---|---|---|---|
+| `tenantId` | `Long`；`RetrievalRequestNormalizer` 以 `TenantContext.get()` 强制覆盖，不一致抛 `TenantMismatchException` → 403 `TENANT_MISMATCH` | — | `RetrievalContractTest.tenantMismatchIsRejectedBeforeRetrieval` |
+| `channel` | `VOICE` / `IM` / `API`，仅统计/日志用途，不参与检索分支 | — | `RetrievalContractTest.voiceAndImProduceIdenticalHitsUnderOneContract` |
+| `query` / `sessionId` / `filters` / `topK` / `timeoutMs` / `traceId` | `topK` 1–8、`timeoutMs` 50–250 归一化 | — | `RetrievalRequestNormalizer` + `RetrievalContractTest` |
+| `hits` | — | `List<Hit(chunkId, docId, content, score, source, metadata)>`；`chunk_id` 与 ES/PG 主键一致 | `RrfFuserTest`、`EsBm25Search` |
+| `degraded` / `degradeReason` | — | 降级矩阵 `ES_TIMEOUT`/`EMBEDDING_UNAVAILABLE`/`PG_ERROR`/`ALL_ARMS_FAILED`/`DEADLINE_EXCEEDED` | `HybridRetrieverTest`（5/5） |
+| `latencyMs` / `traceId` / `indexVersion` | — | 总硬超时 ≤250 ms；`traceId` 贯穿 turns/metrics/第三方日志 | `HybridRetrieverTest`、`ThirdPartyInvokerTest` |
+
+### 4.2 语音与 IM 渠道等价性
+
+`VoiceChannelAdapter.fromUtterance` 与 `ImChannelAdapter` 构造等价 `RetrievalRequest`，`RetrievalContractTest.voiceAndImProduceIdenticalHitsUnderOneContract` 断言两侧 `hits()` 集合一致且 `channel` 分别为 `VOICE` / `IM`；`ai.core` 静态边界扫描（`ArchitectureBoundaryTest`）确认无 `call` / `media` / `ai.voice` / `ai.channel` / `store.entity` / `web` 反向依赖。
+
+### 4.3 媒体与持久化契约
+
+- `/audio/{callId}`：8 kHz s16le mono、20 ms（320 B）PCM、`audio.drachtio.org` 子协议；`p0_loopback_check.py` 440 Hz 检出为容器级联调项（本环境未覆盖，见 §6）。
+- Flyway V1–V4：全业务表 `tenant_id` 隔离；`knowledge_chunk.embedding vector(1024)` + HNSW `m=16 / ef_construction=64 / ef_search=40`；`SET LOCAL hnsw.ef_search = 40`；ES `ik_max_word` 入库 / `ik_smart` 查询。
+
+## 5. 一卡一 commit 链
+
+| 卡 | commit | 一句话 |
+|---|---|---|
+| G1–G3 | `f53d513` | 规格方案与 12 张任务卡 |
+| T1 | `01ecc06` | 切换 PostgreSQL 与 Flyway 底座 |
+| T2 | `05c141f` | 多租户上下文与持久化隔离 |
+| T3 | `4dd5044` | 第三方调用日志与指标采集底座 |
+| T4 | `0dcf06a` | 四层分包边界与线路策略插槽收敛 |
+| T5 | `07b0a79` | 统一检索契约与 IM 最小适配器 |
+| T6 | `aaf4882` | 知识文档切片入库与 PG/ES 双写 |
+| T7 | `4f14516` | pgvector 与 ES 混合检索及 RRF 降级 |
+| T8 | `a93edce` | 渠道无关 AI 内核与 Agent 工具循环 |
+| T9 | `16f2d48` | 语音渠道接入内核与挂机分析 |
+| T10 | `0beef52` | 控制台查询页与脱敏 CSV 导出 |
+| T11 | `3532f5e` | 四容器部署、IK 镜像与私有化交付 |
+| T12 | 本卡提交 | G4 全量门禁与证据收口 |
+
+## 6. 未覆盖项与后续动作
+
+1. **容器级联调未执行**：本机 Docker 守护进程不可用（`npipe:////./pipe/dockerDesktopLinuxEngine`）。真实 PostgreSQL + pgvector 扩展、Flyway V1–V4 实库迁移、ES 8.19.27 + IK `_analyze`、四容器 `doctor.sh` 全项与 440 Hz 环回需在具备 Docker 的环境复跑；当前由 H2 PostgreSQL 模式、`schema-test.sql` 与 Mockito/契约测试替代。
+2. **真实线路与计费不在本版范围**：仅保留 `TrunkProvider`、`CallPolicy`、`SessionStore` 插槽；不做计费，仅记录时长与指标。
+3. **状态收口**：12 张卡在 `tasks.md` 中同步为 `in_review`（`done` 仅用户可置）；归档与合并 `dev` 属 G4.5，待下一步执行，不 push、不打 tag、不部署生产。

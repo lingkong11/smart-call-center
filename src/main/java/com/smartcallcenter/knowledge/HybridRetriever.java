@@ -60,10 +60,12 @@ public class HybridRetriever implements KnowledgeRetriever {
         int oversample = request.topK() * 3;
         long tenantId = request.tenantId();
 
-        Outcome<List<Hit>> es = await(() -> esBm25Search.search(request.query(), oversample, tenantId),
-                Math.min(PHASE1_BUDGET_MS, budget), "ES_TIMEOUT", "ES_ERROR");
-        Outcome<EmbeddingClient.EmbeddingResult> embedding = await(() -> embeddingClient.embed(request.query()),
-                Math.min(PHASE1_BUDGET_MS, budget), "EMBEDDING_TIMEOUT", "EMBEDDING_UNAVAILABLE");
+        long phase1Deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.min(PHASE1_BUDGET_MS, budget));
+        CompletableFuture<List<Hit>> esFuture = submit(() -> esBm25Search.search(request.query(), oversample, tenantId));
+        CompletableFuture<EmbeddingClient.EmbeddingResult> embeddingFuture = submit(() -> embeddingClient.embed(request.query()));
+        Outcome<List<Hit>> es = collect(esFuture, phase1Deadline, "ES_TIMEOUT", "ES_ERROR");
+        Outcome<EmbeddingClient.EmbeddingResult> embedding =
+                collect(embeddingFuture, phase1Deadline, "EMBEDDING_TIMEOUT", "EMBEDDING_UNAVAILABLE");
 
         List<String> reasons = new ArrayList<>();
         if (es.reason() != null) {
@@ -128,20 +130,25 @@ public class HybridRetriever implements KnowledgeRetriever {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
     }
 
-    private <T> Outcome<T> await(Callable<T> action, long timeoutMs,
-                                 String timeoutReason, String errorReason) {
-        if (timeoutMs <= 0) {
-            return new Outcome<>(null, "DEADLINE_EXCEEDED");
-        }
-        CompletableFuture<T> future = CompletableFuture.supplyAsync(() -> {
+    private <T> CompletableFuture<T> submit(Callable<T> action) {
+        return CompletableFuture.supplyAsync(() -> {
             try {
                 return action.call();
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
         }, pool);
+    }
+
+    private <T> Outcome<T> collect(CompletableFuture<T> future, long deadlineNanos,
+                                   String timeoutReason, String errorReason) {
+        long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+        if (remainingMs <= 0 && !future.isDone()) {
+            future.cancel(true);
+            return new Outcome<>(null, timeoutReason);
+        }
         try {
-            return new Outcome<>(future.get(timeoutMs, TimeUnit.MILLISECONDS), null);
+            return new Outcome<>(future.get(Math.max(1L, remainingMs), TimeUnit.MILLISECONDS), null);
         } catch (TimeoutException e) {
             future.cancel(true);
             return new Outcome<>(null, timeoutReason);
@@ -153,6 +160,12 @@ public class HybridRetriever implements KnowledgeRetriever {
             future.cancel(true);
             return new Outcome<>(null, errorReason);
         }
+    }
+
+    private <T> Outcome<T> await(Callable<T> action, long timeoutMs,
+                                 String timeoutReason, String errorReason) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        return collect(submit(action), deadline, timeoutReason, errorReason);
     }
 
     private record Outcome<T>(T value, String reason) {

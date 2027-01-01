@@ -104,9 +104,9 @@
                         <exclude>com/smartcallcenter/SmartCallCenterApplication*</exclude>
                         <exclude>com/smartcallcenter/web/EslHealthIndicator*</exclude>
                         <exclude>com/smartcallcenter/fs/EslGateway*</exclude>
-                        <exclude>com/smartcallcenter/fs/AudioForkEndpoint*</exclude>
-                        <exclude>com/smartcallcenter/ai/WsAsrClient*</exclude>
-                        <exclude>com/smartcallcenter/ai/WsTtsClient*</exclude>
+                        <exclude>com/smartcallcenter/media/AudioForkEndpoint*</exclude>
+                        <exclude>com/smartcallcenter/ai/voice/WsAsrClient*</exclude>
+                        <exclude>com/smartcallcenter/ai/voice/WsTtsClient*</exclude>
                     </excludes>
                 </configuration>
                 <executions>

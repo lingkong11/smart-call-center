@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Smart Call Center · MVP 控制台</title>
+  <title>Smart Call Center · 智能外呼控制台</title>
   <style>
     :root { color-scheme: light; --bg:#f6f8fb; --card:#fff; --line:#e5e7eb; --text:#111827; --muted:#6b7280; --accent:#2563eb; --ok:#059669; --bad:#dc2626; }
     * { box-sizing:border-box; }
@@ -17,7 +17,8 @@
     .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
     .field { display:flex; flex-direction:column; gap:4px; min-width:180px; flex:1; }
     .field label { color:var(--muted); font-size:12px; }
-    input, button, select { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+    input, button, select, textarea { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+    a.badge { text-decoration:none; }
     button { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; }
     button.secondary { background:#fff; color:var(--text); border-color:var(--line); }
     button:disabled { opacity:.5; cursor:not-allowed; }
@@ -39,8 +40,8 @@
 </head>
 <body>
 <main>
-  <h1>Smart Call Center <span class="badge">最小 MVP</span></h1>
-  <p class="sub">Java 17 + Spring Boot 4 + MyBatis-Plus + MySQL 8 + FreeSWITCH（ESL + mod_audio_fork）· 本地分机 1001 / 1002 闭环</p>
+  <h1>Smart Call Center <span class="badge">AI 平台版</span></h1>
+  <p class="sub">Java 17 + Spring Boot 4 + PostgreSQL/pgvector + Elasticsearch + FreeSWITCH（ESL + mod_audio_fork）· 本地分机 1001 / 1002 闭环</p>
 
   <section class="card">
     <h2>系统自检</h2>
@@ -72,7 +73,7 @@
     <section class="card">
       <h2>逐轮字幕与实时状态</h2>
       <div id="liveTurns" class="hint">当前通话的 ASR / LLM / 工具 / 系统事件将显示在这里。</div>
-      <pre id="turnDetail">点击历史通话行查看 MySQL turns 留档。</pre>
+      <pre id="turnDetail">点击历史通话行查看 PostgreSQL turns 留档。</pre>
     </section>
   </div>
 
@@ -85,6 +86,53 @@
     </div>
     <table><thead><tr><th>Call ID</th><th>方向</th><th>主叫</th><th>被叫</th><th>状态</th><th>转接</th><th>结束原因</th></tr></thead>
     <tbody id="calls"><tr><td colspan="7">暂无记录</td></tr></tbody></table>
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <h2>知识库管理（RAG）</h2>
+      <div class="row">
+        <div class="field"><label>文档标识 docKey</label><input id="docKey" placeholder="例如 policy-2027"></div>
+        <div class="field"><label>标题</label><input id="docTitle" placeholder="例如 售后政策"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div class="field"><label>txt / md 正文</label><textarea id="docContent" rows="4" placeholder="粘贴文档正文，自动切片并双写 PG 向量与 ES 索引"></textarea></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="uploadDocBtn">上传入库</button>
+        <button id="reindexBtn" class="secondary">从 PG 重建 ES 索引</button>
+      </div>
+      <pre id="knowledgeResult">等待知识库操作…</pre>
+    </section>
+
+    <section class="card">
+      <h2>统一检索（语音 / IM 共用）</h2>
+      <div class="row">
+        <div class="field"><label>查询文本</label><input id="retrievalQuery" placeholder="例如 退货政策"></div>
+        <div class="field" style="max-width:110px"><label>topK</label><input id="retrievalTopK" type="number" value="4" min="1" max="8"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="retrievalBtn">执行混合检索</button>
+      </div>
+      <pre id="retrievalResult">等待检索…</pre>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>第三方调用日志与指标</h2>
+    <div class="row">
+      <div class="field"><label>供应商</label><input id="logProvider" placeholder="bailian / elasticsearch"></div>
+      <div class="field"><label>状态</label><select id="logStatus"><option value="">全部</option><option value="SUCCESS">SUCCESS</option><option value="ERROR">ERROR</option></select></div>
+      <div class="field" style="max-width:140px"><label>最小耗时 ms</label><input id="logLatency" type="number" value="0" min="0"></div>
+      <div class="field"><label>通话 ID（指标 / 分析）</label><input id="metricCallId" placeholder="输入 callId 查询汇总与挂机分析"></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="queryLogsBtn">查询日志</button>
+      <a id="exportLogsBtn" class="badge" href="/api/v1/telemetry/third-party/export.csv">导出日志 CSV</a>
+      <button id="queryMetricsBtn" class="secondary">查询指标与分析</button>
+      <a class="badge" href="/api/v1/telemetry/calls/export.csv">导出指标 CSV</a>
+    </div>
+    <pre id="telemetryResult">等待查询…</pre>
   </section>
 
   <section class="card">
@@ -121,7 +169,7 @@ async function loadDoctor() {
   const d = await (await fetch('/api/health/doctor')).json();
   const box = document.getElementById('doctor');
   box.replaceChildren(
-    badge(d.eslConnected, 'ESL'), badge(d.mysql === 'OK', 'MySQL'),
+    badge(d.eslConnected, 'ESL'), badge(d.postgres === 'OK', 'PostgreSQL'),
     plainBadge('活跃通话: ' + d.activeSessions + '/' + d.maxConcurrentCalls),
     plainBadge('音频协议: ' + d.audioProtocol),
     badge(d.modelConfigured, '模型凭证'),
@@ -257,6 +305,59 @@ document.getElementById('saveConfig').onclick = async () => {
   msg.textContent = '已保存并热生效';
   loadConfig();
   loadDoctor();
+};
+document.getElementById('uploadDocBtn').onclick = async () => {
+  const body = {
+    docKey: document.getElementById('docKey').value.trim(),
+    title: document.getElementById('docTitle').value.trim() || null,
+    content: document.getElementById('docContent').value
+  };
+  const r = await fetch('/api/v1/knowledge/docs', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  });
+  document.getElementById('knowledgeResult').textContent = await r.text();
+};
+document.getElementById('reindexBtn').onclick = async () => {
+  const r = await fetch('/api/v1/knowledge/reindex', {method: 'POST'});
+  document.getElementById('knowledgeResult').textContent = await r.text();
+};
+document.getElementById('retrievalBtn').onclick = async () => {
+  const body = {
+    channel: 'API', sessionId: 'console',
+    query: document.getElementById('retrievalQuery').value.trim(),
+    topK: Number(document.getElementById('retrievalTopK').value || 4),
+    timeoutMs: 250
+  };
+  const r = await fetch('/api/v1/retrieval', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  });
+  document.getElementById('retrievalResult').textContent = await r.text();
+};
+function logQuery() {
+  const params = new URLSearchParams();
+  const provider = document.getElementById('logProvider').value.trim();
+  const status = document.getElementById('logStatus').value;
+  if (provider) params.set('provider', provider);
+  if (status) params.set('status', status);
+  params.set('minLatencyMs', document.getElementById('logLatency').value || '0');
+  return params.toString();
+}
+document.getElementById('queryLogsBtn').onclick = async () => {
+  const r = await fetch('/api/v1/telemetry/third-party?' + logQuery());
+  document.getElementById('telemetryResult').textContent = await r.text();
+};
+document.getElementById('exportLogsBtn').onclick = () => {
+  document.getElementById('exportLogsBtn').href = '/api/v1/telemetry/third-party/export.csv?' + logQuery();
+};
+document.getElementById('queryMetricsBtn').onclick = async () => {
+  const callId = document.getElementById('metricCallId').value.trim();
+  if (!callId) { document.getElementById('telemetryResult').textContent = '请输入 callId'; return; }
+  const [m, i] = await Promise.all([
+    fetch('/api/v1/telemetry/calls/' + encodeURIComponent(callId) + '/metrics'),
+    fetch('/api/v1/telemetry/calls/' + encodeURIComponent(callId) + '/insight')
+  ]);
+  document.getElementById('telemetryResult').textContent =
+    'metrics: ' + await m.text() + '\ninsight: ' + await i.text();
 };
 loadDoctor();
 loadCalls();

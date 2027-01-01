@@ -107,3 +107,31 @@ MSYS_NO_PATHCONV=1 docker run --rm --network container:smart-call-center-freeswi
 - 契约对齐：P0 环回自检 `passed: true`（REGISTER 200 / INVITE 200 / 195 RTP 包 / rms 1707）；Docker NAT 上行对照证明 `disable-rtp-auto-adjust=false` 修复后 Java 收到 577 帧、中位 RMS 9049.8、543 帧超 VAD 阈值 600，且触发 `ASR finish requested` → `task-finished`；提交 `e4116b0`。
 - 百炼在线链路实测：TTS `cosyvoice-v3-flash` 225 帧 / 72000 字节 PCM；该 PCM 回灌 ASR `fun-asr-flash-8k-realtime` 识别文本完全一致（`is_final=true`）；LLM `qwen-plus` 兼容 SSE HTTP 200 + `[DONE]`。应用侧已通过 `PUT /api/config` 写入 8 项配置，`/api/health/doctor` 为 `modelConfigured: true`、`aiMode: online`。
 - 归档：`openspec archive mvp-landing --yes` → `openspec/changes/archive/2027-01-01-mvp-landing`（无 specs delta 需同步）。
+
+## 9. G4.5 交付记录
+
+```text
+产物     : target/smart-call-center-0.1.0-SNAPSHOT.jar
+版本/分支: dev @ b9b08da merge(mvp-landing): 合并已归档的 MVP 落地改动到 dev
+API      : http://localhost:8080（docker compose up -d 后；/api/calls、/api/config、/api/health/doctor）
+HEALTH   : 上次容器级联调 /api/health/doctor = {"eslConnected":true,"modelConfigured":true,"aiMode":"online","stage":"MVP-ready"}；
+           本次落地复核时 Docker daemon 未运行，未重新探测（复跑见下方）
+SIZE     : 35415212 bytes
+SHA256   : dab85bbe5b870bc664f4eab7e79bb10e323d8ce02366e07e31033cd519a5a7db
+签名     : 不适用（Spring Boot 可执行 jar，无代码签名）
+构建时间 : 2027-01-01T08:51:05+08:00
+构建命令 : mvn package -DskipTests
+TREE     : b8090d3d4898e3a99d2430b155b55645e8c7d76e (merge commit HEAD^{tree})
+复用     : 复用 G4 tree d4fda3d3284bc2cfe420ade449d3a2b2d5983ffb 的全量 mvn -q verify
+           （2027-01-01 08:49，77 测试、93.7% 行覆盖）；evidence_reuse.py merge-check 判定
+           reusable（差异只在归档文档），env 6ccba791c98e9a5e；合并后定向 smoke
+           ContextSmokeTest + EslCommandTest 通过，mvn -q test-compile 与 lint clean
+未覆盖   : 真实手机 Opus 48 kHz + SRTP 的 ASR→LLM→TTS 多轮需手机实测；
+           坐席 1002 真实注册桥接需软电话复测；本次容器级联调因 Docker daemon
+           未运行未重跑，启动 Docker Desktop 后执行：
+           docker compose --profile bailian up -d --build &&
+           curl -fsS http://localhost:8080/api/health/doctor &&
+           bash scripts/mvp_acceptance.sh
+```
+
+回滚预案：保留 `feat/mvp-landing` 分支与 merge commit `b9b08da`；如需回退执行 `git revert -m 1 b9b08da`，不 force push、不 push、不打 tag、不部署生产。

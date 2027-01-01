@@ -33,6 +33,7 @@ public class CallcenterProperties {
         private String password = "ClueCon";
         private List<String> eventSubscriptions = new ArrayList<>();
         private int commandTimeoutSeconds = 10;
+        private boolean enabled = true;
 
         public String getHost() { return host; }
         public void setHost(String host) { this.host = host; }
@@ -44,6 +45,8 @@ public class CallcenterProperties {
         public void setEventSubscriptions(List<String> eventSubscriptions) { this.eventSubscriptions = eventSubscriptions; }
         public int getCommandTimeoutSeconds() { return commandTimeoutSeconds; }
         public void setCommandTimeoutSeconds(int commandTimeoutSeconds) { this.commandTimeoutSeconds = commandTimeoutSeconds; }
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
     }
 
     public static class Audio {

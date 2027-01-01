@@ -34,7 +34,7 @@ class ContextSmokeTest {
         assertTrue(calls.contains("\"records\""), calls);
 
         String doctor = get("/api/health/doctor");
-        assertTrue(doctor.contains("\"mysql\":\"OK\""), doctor);
+        assertTrue(doctor.contains("\"postgres\":\"OK\""), doctor);
         assertTrue(doctor.contains("\"stage\":\"MVP-ready\""), doctor);
         assertTrue(doctor.contains("\"aiMode\":\"offline-fallback\""), doctor);
     }

@@ -73,7 +73,8 @@ public class CallRecordService {
         for (Map.Entry<String, String> entry : updates.entrySet()) {
             String key = entry.getKey();
             String value = entry.getValue();
-            AppConfig existing = appConfigMapper.selectById(key);
+            AppConfig existing = appConfigMapper.selectOne(
+                    new LambdaQueryWrapper<AppConfig>().eq(AppConfig::getConfigKey, key));
             boolean secret = existing != null && Boolean.TRUE.equals(existing.getIsSecret());
             if ("****".equals(value) || (secret && (value == null || value.isEmpty()))) {
                 continue; // masked or blank: keep the stored value
@@ -82,12 +83,14 @@ public class CallRecordService {
                 AppConfig config = new AppConfig();
                 config.setConfigKey(key);
                 config.setConfigValue(value == null ? "" : value);
-                config.setIsSecret(false);
+                config.setIsSecret("llm_api_key".equals(key) || "asr_token".equals(key)
+                        || "tts_token".equals(key));
                 config.setCategory("general");
                 appConfigMapper.insert(config);
             } else {
                 existing.setConfigValue(value == null ? "" : value);
-                appConfigMapper.updateById(existing);
+                appConfigMapper.update(existing,
+                        new LambdaQueryWrapper<AppConfig>().eq(AppConfig::getConfigKey, key));
             }
         }
     }

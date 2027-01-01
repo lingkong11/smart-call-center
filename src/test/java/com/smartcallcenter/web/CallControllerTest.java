@@ -7,7 +7,11 @@ import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.config.ConfigService;
 import com.smartcallcenter.fs.CallEventListener;
 import com.smartcallcenter.fs.EslGateway;
+import com.smartcallcenter.metrics.UsageRecorder;
+import com.smartcallcenter.policy.AllowAllPolicy;
+import com.smartcallcenter.policy.CallPolicy;
 import com.smartcallcenter.store.service.CallRecordService;
+import com.smartcallcenter.trunk.LocalExtensionProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -20,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,12 +37,13 @@ class CallControllerTest {
     private final CallcenterProperties properties = new CallcenterProperties();
     private final ConfigService configService = mock(ConfigService.class);
     private final CallController controller = new CallController(
-            registry, esl, listener, store, properties, configService);
+            registry, esl, listener, store, properties, configService,
+            new LocalExtensionProvider(properties), new AllowAllPolicy(), mock(UsageRecorder.class));
 
     @Test
     void outboundReturnsCallIdAndJobUuid() {
         when(esl.isConnected()).thenReturn(true);
-        when(esl.originate(anyString(), anyString(), anyString(), any())).thenReturn("job-1");
+        when(esl.bgapi(anyString(), anyString())).thenReturn("job-1");
         when(listener.registerOutbound(anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(mock(CallSession.class));
 
@@ -96,6 +102,19 @@ class CallControllerTest {
         ResponseStatusException conflict = assertThrows(ResponseStatusException.class,
                 () -> controller.transfer("active", new CallController.TransferRequest("1002")));
         assertEquals(HttpStatus.CONFLICT, conflict.getStatusCode());
+    }
+
+    @Test
+    void policyDenyBlocksOriginate() {
+        when(esl.isConnected()).thenReturn(true);
+        CallPolicy deny = callee -> CallPolicy.Decision.deny("CALLEE_BLOCKED");
+        CallController guarded = new CallController(registry, esl, listener, store, properties,
+                configService, new LocalExtensionProvider(properties), deny, mock(UsageRecorder.class));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> guarded.outbound(new CallController.OutboundRequest("1001", null, null, null)));
+        assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
+        verify(esl, never()).bgapi(anyString(), anyString());
     }
 
     @Test

@@ -22,6 +22,18 @@ public class Turn {
     private Integer asrMs;
     private Integer llmMs;
     private Integer ttsMs;
+    private Integer retrievalMs;
+    private Integer firstTokenMs;
+    private Integer tokensIn;
+    private Integer tokensOut;
+    private Boolean ragHit;
+    private String ragChunkIds;
+    private String intent;
+    private String slotsJson;
+    private String stage;
+    private Boolean degraded;
+    private String degradeReason;
+    private String traceId;
     private LocalDateTime createdAt;
 
     public Long getId() { return id; }
@@ -48,6 +60,30 @@ public class Turn {
     public void setLlmMs(Integer llmMs) { this.llmMs = llmMs; }
     public Integer getTtsMs() { return ttsMs; }
     public void setTtsMs(Integer ttsMs) { this.ttsMs = ttsMs; }
+    public Integer getRetrievalMs() { return retrievalMs; }
+    public void setRetrievalMs(Integer retrievalMs) { this.retrievalMs = retrievalMs; }
+    public Integer getFirstTokenMs() { return firstTokenMs; }
+    public void setFirstTokenMs(Integer firstTokenMs) { this.firstTokenMs = firstTokenMs; }
+    public Integer getTokensIn() { return tokensIn; }
+    public void setTokensIn(Integer tokensIn) { this.tokensIn = tokensIn; }
+    public Integer getTokensOut() { return tokensOut; }
+    public void setTokensOut(Integer tokensOut) { this.tokensOut = tokensOut; }
+    public Boolean getRagHit() { return ragHit; }
+    public void setRagHit(Boolean ragHit) { this.ragHit = ragHit; }
+    public String getRagChunkIds() { return ragChunkIds; }
+    public void setRagChunkIds(String ragChunkIds) { this.ragChunkIds = ragChunkIds; }
+    public String getIntent() { return intent; }
+    public void setIntent(String intent) { this.intent = intent; }
+    public String getSlotsJson() { return slotsJson; }
+    public void setSlotsJson(String slotsJson) { this.slotsJson = slotsJson; }
+    public String getStage() { return stage; }
+    public void setStage(String stage) { this.stage = stage; }
+    public Boolean getDegraded() { return degraded; }
+    public void setDegraded(Boolean degraded) { this.degraded = degraded; }
+    public String getDegradeReason() { return degradeReason; }
+    public void setDegradeReason(String degradeReason) { this.degradeReason = degradeReason; }
+    public String getTraceId() { return traceId; }
+    public void setTraceId(String traceId) { this.traceId = traceId; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

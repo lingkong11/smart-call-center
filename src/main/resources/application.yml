@@ -10,20 +10,21 @@ spring:
   application:
     name: smart-call-center
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:mysql}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:call_center}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
-    username: ${MYSQL_USER:root}
-    password: ${MYSQL_ROOT_PASSWORD:root}
-    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:postgresql://${PG_HOST:postgres}:${PG_PORT:5432}/${PG_DATABASE:call_center}
+    username: ${PG_USER:callcenter}
+    password: ${PG_PASSWORD:callcenter}
+    driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2
       connection-timeout: 10000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
   sql:
     init:
-      mode: always
-      schema-locations: classpath:schema.sql
-      data-locations: classpath:data.sql
-      continue-on-error: false
+      mode: never
 
 mybatis-plus:
   configuration:
@@ -78,6 +79,21 @@ callcenter:
   greeting: ${DEFAULT_GREETING:您好，我是智能语音助手，请问有什么可以帮您？}
   instructions: ${DEFAULT_INSTRUCTIONS:你是简洁专业的电话客服助手。}
   fallback-text: ${FALLBACK_TEXT:抱歉，系统暂时繁忙，请稍后再试。}
+  tenant:
+    mode: ${TENANT_MODE:private}
+    default-tenant-id: ${DEFAULT_TENANT_ID:1}
+    allow-anonymous-default: ${ALLOW_ANONYMOUS_DEFAULT:true}
+  knowledge:
+    embedding:
+      endpoint: ${EMBEDDING_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings}
+      api-key: ${DASHSCOPE_API_KEY:}
+      model: ${EMBEDDING_MODEL:qwen3.7-text-embedding-flash}
+      dimension: 1024
+      timeout-ms: 150
+    es:
+      url: ${ES_URL:http://elasticsearch:9200}
+      index: ${ES_INDEX:knowledge_chunk_v1}
+      timeout-ms: 120
 
 logging:
   level:

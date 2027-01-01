@@ -49,7 +49,7 @@ public class EslGateway implements ServerConnectionListener, SmartLifecycle {
 
     @Override
     public void start() {
-        if (!running.compareAndSet(false, true)) {
+        if (!properties.getEsl().isEnabled() || !running.compareAndSet(false, true)) {
             return;
         }
         connect();

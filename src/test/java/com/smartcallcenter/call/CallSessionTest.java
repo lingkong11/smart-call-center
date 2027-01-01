@@ -1,13 +1,18 @@
 package com.smartcallcenter.call;
 
+import com.smartcallcenter.media.AudioSink;
+
 import com.smartcallcenter.ai.AiClientFactory;
-import com.smartcallcenter.ai.AsrClient;
-import com.smartcallcenter.ai.LlmClient;
-import com.smartcallcenter.ai.OfflineAsrClient;
-import com.smartcallcenter.ai.OfflineLlmClient;
-import com.smartcallcenter.ai.OfflineTtsClient;
-import com.smartcallcenter.ai.ToolRegistry;
-import com.smartcallcenter.ai.TtsClient;
+import com.smartcallcenter.ai.voice.AsrClient;
+import com.smartcallcenter.ai.core.ConversationEngine;
+import com.smartcallcenter.ai.core.InsightAnalyzer;
+import com.smartcallcenter.ai.core.LlmClient;
+import com.smartcallcenter.metrics.CallMetricsService;
+import com.smartcallcenter.ai.voice.OfflineAsrClient;
+import com.smartcallcenter.ai.core.OfflineLlmClient;
+import com.smartcallcenter.ai.voice.OfflineTtsClient;
+import com.smartcallcenter.ai.tool.ToolRegistry;
+import com.smartcallcenter.ai.voice.TtsClient;
 import com.smartcallcenter.config.CallcenterProperties;
 import com.smartcallcenter.config.ConfigService;
 import com.smartcallcenter.fs.EslGateway;
@@ -25,8 +30,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
@@ -199,6 +207,68 @@ class CallSessionTest {
     }
 
     @Test
+    void kernelPathRecordsTurnTelemetryAndTriggersHangupSummaryAndInsight() throws Exception {
+        AtomicBoolean asrFinished = new AtomicBoolean(false);
+        AsrClient asr = (onPartial, onFinal, onError) -> new AsrClient.Session() {
+            @Override public void accept(byte[] pcm) { }
+            @Override public void finish() { asrFinished.set(true); onFinal.accept("查询订单 20260001"); }
+            @Override public void close() { }
+        };
+        TtsClient tts = (text, voice, onFrame, cancellation) -> onFrame.accept(new byte[320]);
+        SessionRegistry aiRegistry = registryWithAi(stubFactory(asr, new OfflineLlmClient(), tts), null);
+        ConversationEngine engine = mock(ConversationEngine.class);
+        when(engine.respond(any())).thenReturn(new ConversationEngine.TurnResult(
+                "订单 20260001 已发货", "ORDER_QUERY", Map.of("order_no", "20260001"), "RESOLVING",
+                18L, List.of("chunk-1"), 1, false, "NONE", "v3", "trace-kernel", 42L));
+        CallMetricsService metrics = mock(CallMetricsService.class);
+        InsightAnalyzer analyzer = mock(InsightAnalyzer.class);
+        aiRegistry.setConversationEngine(engine);
+        aiRegistry.setCallMetricsService(metrics);
+        aiRegistry.setInsightAnalyzer(analyzer);
+        CallSession session = newSession(aiRegistry);
+        RecordingSink sink = new RecordingSink();
+        session.onAudioConnected(sink);
+        assertTrue(await(() -> session.getState() == CallState.LISTENING, 3000));
+
+        long t = System.currentTimeMillis();
+        byte[] loud = loudFrame();
+        session.onPcmFrame(loud, t);
+        session.onPcmFrame(loud, t + 40);
+        session.onPcmFrame(loud, t + 80);
+        session.onPcmFrame(loud, t + 120);
+        session.onPcmFrame(new byte[320], t + 800);
+
+        assertTrue(await(() -> asrFinished.get(), 3000));
+        List<Turn> turns = new ArrayList<>();
+        verify(store, atLeastOnce()).appendTurn(org.mockito.ArgumentMatchers.argThat(turn -> {
+            turns.add(turn);
+            return true;
+        }));
+        Turn assistant = turns.stream().filter(turn -> "assistant".equals(turn.getRole()))
+                .findFirst().orElseThrow();
+        assertEquals(18, assistant.getRetrievalMs());
+        assertEquals(42, assistant.getFirstTokenMs());
+        assertEquals(Boolean.TRUE, assistant.getRagHit());
+        assertTrue(assistant.getRagChunkIds().contains("chunk-1"));
+        assertEquals("ORDER_QUERY", assistant.getIntent());
+        assertEquals("RESOLVING", assistant.getStage());
+        assertEquals("trace-kernel", assistant.getTraceId());
+        assertNotNull(assistant.getTraceId());
+
+        Turn persisted = new Turn();
+        persisted.setRole("assistant");
+        persisted.setText("订单 20260001 已发货");
+        persisted.setIntent("ORDER_QUERY");
+        persisted.setRagHit(true);
+        when(store.listTurns(callId)).thenReturn(List.of(persisted));
+        session.onHangup("NORMAL_CLEARING");
+
+        verify(metrics).summarize(eq(session.getRecord()), anyList(), anyString(), eq(1));
+        verify(analyzer).submitAsync(eq(callId), anyList(), anyString(), any());
+        aiRegistry.executor().shutdownNow();
+    }
+
+    @Test
     void bargeInCancelsActiveGenerationAndMarksTurn() throws Exception {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         TtsClient tts = (text, voice, onFrame, cancellation) -> {
@@ -219,8 +289,8 @@ class CallSessionTest {
             }
             cancelled.set(true);
         };
-        SessionRegistry aiRegistry = registryWithAi(stubFactory(new com.smartcallcenter.ai.OfflineAsrClient(),
-                new com.smartcallcenter.ai.OfflineLlmClient(), tts), null);
+        SessionRegistry aiRegistry = registryWithAi(stubFactory(new com.smartcallcenter.ai.voice.OfflineAsrClient(),
+                new com.smartcallcenter.ai.core.OfflineLlmClient(), tts), null);
         CallSession session = newSession(aiRegistry);
         RecordingSink sink = new RecordingSink();
         session.onAudioConnected(sink);

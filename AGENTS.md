@@ -14,6 +14,7 @@
 | 集成分支 | dev |
 | 特性分支 | feat/mvp-landing |
 | 交付物路径 | target/smart-call-center-0.1.0-SNAPSHOT.jar |
+| 部署形态 | 单机四容器：postgres(pgvector) / elasticsearch(8.19.27+IK) / freeswitch / app；8C16G 基线 |
 | 文档根 | README.md + openspec/changes |
 
 ## 2. 命令
@@ -27,17 +28,18 @@
 | 全量测试 | `mvn test` | G4 收口执行 |
 | 覆盖率 | `mvn -q verify` | JaCoCo 报告 target/site/jacoco/index.html |
 | 构建 | `mvn package -DskipTests` | 唯一入口；jar 产物校验 |
-| 冒烟 | `bash scripts/doctor.sh` | ESL / MySQL / mod_audio_fork / 分机注册 |
+| 冒烟 | `bash scripts/doctor.sh` | pgvector / ES+IK / ESL / mod_audio_fork / 分机注册 / 模型探测 / 440 Hz 环回 |
+| 私有化初始化 | `bash scripts/private-init.sh [offline-images-dir]` | 离线镜像加载 + 固定单租户 + 初始知识文档 |
 
 ## 3. 覆盖率（每模块各自统计）
 
 | 模块 | 阈值 | 统计范围 | 排除项 |
 |---|---|---|---|
-| App | ≥90% | com.smartcallcenter.call, .ai, .store, .web | SmartCallCenterApplication、EslHealthIndicator、WsAsrClient、WsTtsClient |
+| App | ≥90% | com.smartcallcenter.call, .media, .ai, .knowledge, .integration, .metrics, .trunk, .policy, .tenant, .security, .store, .web | SmartCallCenterApplication、EslHealthIndicator、ai.voice.WsAsrClient、ai.voice.WsTtsClient、knowledge.EsIndexClient、knowledge.EmbeddingClient |
 | Server | ≥90% | com.smartcallcenter.fs（纯函数与协议解析） | EslGateway 网络适配、AudioForkEndpoint 容器回调 |
 
 - 口径：整体行覆盖率；diff 仅补充参考。
-- 排除项写进 pom.xml JaCoCo 配置并评审：网络 I/O 适配器依赖真实 ESL/WebSocket 服务端，由容器级联调与契约测试覆盖。
+- 排除项写进 pom.xml JaCoCo 配置并评审：网络 I/O 适配器依赖真实 ESL / WebSocket / ES / 模型服务端，由容器级联调与契约测试覆盖；纯逻辑（RRF、租户过滤、降级、双写、Agent 循环）必须在统计范围内。
 - 卡级：改动文件行覆盖软检查（≥90%），不跑全局。
 - G4 / CI：全量 + 每模块硬门禁。
 
@@ -69,7 +71,7 @@
 - 影响面：隔离模块→本模块；共享模块→本模块+调用方；契约→两端 smoke+消费方；迁移/配置→全量。
 - G4：全量测试 + 每模块覆盖率 + 全量 analyze。
 - 测试输入排除路径：README.md、AGENTS.md、openspec/**、scripts/**、freeswitch/**；未声明按空集。
-- 环境指纹：JDK 17.0.10、Maven 3.9.6、Docker 29.9.3、MySQL 8.0、FreeSWITCH 1.10 + hoyinli26/mod_audio_fork。
+- 环境指纹：JDK 17.0.10、Maven 3.9.6、Docker 29.9.3、PostgreSQL 17 + pgvector、Elasticsearch 8.19.27 + 同版本 IK、FreeSWITCH 1.10 + hoyinli26/mod_audio_fork。
 - 证据复用：同 tree + 同命令 + 同环境才可复用；卡级定向证据不能顶 G4 全量。
 - 禁止：删/跳过测试、无断言测试、把逻辑挪进排除文件。
 
@@ -79,8 +81,10 @@
 |---|---|---|
 | FreeSWITCH → Java | ESL 事件 CHANNEL_CREATE / CHANNEL_ANSWER / CHANNEL_HANGUP_COMPLETE / DTMF / mod_audio_fork::* | EslCommandTest + 容器级联调 |
 | FreeSWITCH ⇄ Java | /audio/{callId} WS，8 kHz s16le mono 20 ms PCM，audio.drachtio.org 子协议 | p0_loopback_check.py 440 Hz 检出 |
-| 页面 → Java | /api/calls/outbound、/api/calls/{id}/transfer、/api/calls/{id}/stream(SSE)、/api/config | ContextSmokeTest + MockMvc |
-| Java → MySQL | calls / turns / app_config / orders 四表，MyBatis-Plus 实体与 Mapper | ContextSmokeTest + schema.sql |
+| 页面 → Java | /api/calls/outbound、/api/calls/{id}/transfer、/api/calls/{id}/stream(SSE)、/api/config、/api/v1/knowledge/docs、/api/v1/retrieval、/api/v1/im/chat、/api/v1/telemetry/** | ContextSmokeTest + MockMvc |
+| Java → PostgreSQL/pgvector | Flyway V1–V4；tenant / calls / turns / app_config / orders / knowledge_doc / knowledge_chunk / usage_events / third_party_call_log / call_metrics / call_insight，全业务表 tenant_id 行级隔离 | ContextSmokeTest + schema-test.sql + 单测断言 SQL |
+| Java → Elasticsearch | 8.19.27 + IK（ik_max_word 入库 / ik_smart 查询），knowledge_chunk_v1 派生索引，250 ms 检索硬超时 | HybridRetrieverTest + doctor.sh _analyze |
+| Java → 模型/Embedding | OpenAI 兼容 LLM、百炼 qwen3.7-text-embedding-flash（1024 维）与 ASR/TTS，统一经 ThirdPartyInvoker 脱敏留痕 | 单测 + doctor.sh 模型探测 |
 
 ## 8. 环境坑
 
@@ -92,6 +96,9 @@
 | ESL 认证按 IP:port 匹配 | EslGateway 先解析 freeswitch 主机名为 IP |
 | Docker UDP NAT 改写源端口 | 在 FS 容器网络命名空间内执行环回脚本 |
 | Boot 4 / Jackson 3 包迁移 | HealthIndicator 用 org.springframework.boot.health.contributor |
+| ES 与 IK 版本漂移或离线重建丢插件 | elasticsearch-ik.dockerfile 用同一 STACK_VERSION 构建期 `--batch` 固化，随 `docker save` 交付；doctor 探测 `_cat/plugins` 与 `_analyze` |
+| 单机内存竞争导致 ES 或 PG OOM | 四容器 mem_limit + ES `Xms=Xmx=1g` + PG `shared_buffers=512MB` + 检索 250 ms 硬超时；4C8G 按 `.env.example` 降档 |
+| H2 测试模式 `value` 为保留字 | V2 遥测表指标列命名 `metric_value`，schema-test.sql 保持同名 |
 
 ## 9. 安全边界
 

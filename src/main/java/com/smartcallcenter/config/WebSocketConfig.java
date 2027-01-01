@@ -1,7 +1,7 @@
 package com.smartcallcenter.config;
 
 import com.smartcallcenter.call.SessionRegistry;
-import com.smartcallcenter.fs.AudioForkEndpoint;
+import com.smartcallcenter.media.AudioForkEndpoint;
 import jakarta.annotation.PostConstruct;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

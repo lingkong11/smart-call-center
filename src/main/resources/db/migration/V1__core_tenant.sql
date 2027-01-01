@@ -21,12 +21,13 @@ CREATE TABLE IF NOT EXISTS tenant_user (
 );
 
 CREATE TABLE IF NOT EXISTS app_config (
-    config_key VARCHAR(64) PRIMARY KEY,
+    config_key VARCHAR(64) NOT NULL,
     tenant_id BIGINT NOT NULL DEFAULT 1 REFERENCES tenant(id),
     config_value TEXT,
     is_secret BOOLEAN NOT NULL DEFAULT FALSE,
     category VARCHAR(32) NOT NULL DEFAULT 'general',
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (tenant_id, config_key)
 );
 CREATE INDEX IF NOT EXISTS idx_app_config_tenant_updated ON app_config (tenant_id, updated_at);
 
